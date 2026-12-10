@@ -1,7 +1,24 @@
 require('dotenv').config();
-const { Client, GatewayIntentBits, Events, EmbedBuilder, PermissionFlagsBits } = require('discord.js');
+const { Client, GatewayIntentBits, Events, EmbedBuilder, PermissionFlagsBits, MessageFlags } = require('discord.js');
 const fs = require('fs');
 const cron = require('node-cron');
+
+const BOT_DEVS = (process.env.BOT_DEVS || '').split(',').map(id => id.trim()).filter(Boolean);
+const EMOJIS = {
+  win: '<:wordlur_win:1580687292798992544>',
+  play: '<:wordlur_play:1580687290928341204>',
+  crown: '<:wordlur_crown:1580687284204998837>',
+  leaderboard: '<:wordlur_leaderboard:1580687286734036992>',
+  logo: '<:wordlur_logo:1580687288818733236>'
+};
+const SUPPORT_GUILD_ID = process.env.SUPPORT_GUILD_ID || '';
+
+function isBotDev(userId) {
+  return BOT_DEVS.includes(userId);
+}
+
+const testingChannels = new Set();
+const recentErrors = [];
 
 const DATA_FILE = '/data/data.json';
 const LIMITS = {
@@ -87,6 +104,7 @@ function getUser(data, userId) {
       weeklyPoints: 0,
       lastPlayed: 0,
       dailyCount: 0,
+      gamesPlayed: 0,
       lastDailyReset: new Date().toISOString().slice(0, 10)
     };
   }
@@ -141,13 +159,16 @@ client.on(Events.InteractionCreate, async (interaction) => {
     else if (interaction.commandName === 'leaderboard') await handleLeaderboard(interaction);
     else if (interaction.commandName === 'settings') await handleSettings(interaction);
     else if (interaction.commandName === 'channel') await handleChannel(interaction);
+    else if (interaction.commandName === 'bot') await handleBot(interaction);
   } catch (err) {
     console.error(err);
+    recentErrors.push(`${new Date().toISOString()}: ${err.message}`);
+    if (recentErrors.length > 20) recentErrors.shift();
     const msg = `Error: ${err.message}`.slice(0, 1900);
     if (interaction.replied || interaction.deferred) {
-      await interaction.followUp({ content: msg, ephemeral: true }).catch(() => {});
+      await interaction.followUp({ content: msg, flags: MessageFlags.Ephemeral }).catch(() => {});
     } else {
-      await interaction.reply({ content: msg, ephemeral: true }).catch(() => {});
+      await interaction.reply({ content: msg, flags: MessageFlags.Ephemeral }).catch(() => {});
     }
   }
 });
@@ -157,27 +178,28 @@ async function handlePlay(interaction) {
   const guildId = interaction.guildId;
   const channelId = interaction.channelId;
   const guild = getGuildSettings(data, guildId);
+  const isTesting = testingChannels.has(channelId);
 
   if (!guild.mainChannel) {
     return interaction.reply({
       content: 'Wordlur is not set up in this server. An admin must run `/channel setup` first.',
-      ephemeral: true
+      flags: MessageFlags.Ephemeral
     });
   }
 
   if (channelId !== guild.mainChannel) {
     return interaction.reply({
       content: `Wordlur only works in <#${guild.mainChannel}>.`,
-      ephemeral: true
+      flags: MessageFlags.Ephemeral
     });
   }
 
   if (guild.ignoredChannels.includes(channelId)) {
-    return interaction.reply({ content: 'This channel is ignored.', ephemeral: true });
+    return interaction.reply({ content: 'This channel is ignored.', flags: MessageFlags.Ephemeral });
   }
 
   if (activeGames.has(channelId)) {
-    return interaction.reply({ content: 'A game is already running in this channel.', ephemeral: true });
+    return interaction.reply({ content: 'A game is already running in this channel.', flags: MessageFlags.Ephemeral });
   }
 
   const user = getUser(data, interaction.user.id);
@@ -190,14 +212,14 @@ async function handlePlay(interaction) {
     const remaining = guild.settings.cooldown - elapsed;
     return interaction.reply({
       content: `Cooldown active. Try again in **${remaining}s**.`,
-      ephemeral: true
+      flags: MessageFlags.Ephemeral
     });
   }
 
   if (user.dailyCount >= guild.settings.dailyLimit) {
     return interaction.reply({
       content: `Daily limit reached (${guild.settings.dailyLimit} games). Try again tomorrow.`,
-      ephemeral: true
+      flags: MessageFlags.Ephemeral
     });
   }
 
@@ -205,11 +227,12 @@ async function handlePlay(interaction) {
   const masked = maskWord(word);
   activeGames.set(channelId, { word, attempts: 0, userId: interaction.user.id });
   user.dailyCount += 1;
+  user.gamesPlayed = (user.gamesPlayed || 0) + 1;
   cooldowns.set(interaction.user.id, now);
   saveData(data);
 
   const embed = new EmbedBuilder()
-    .setTitle('Wordlur')
+    .setTitle(`${EMOJIS.play} Wordlur`)
     .setDescription(`Guess the word: **${masked}**\n\nType your guess in this channel.`)
     .setColor(0x5865F2)
     .setFooter({ text: `First guess = ${guild.settings.pointsFirst} pts | Later = ${guild.settings.pointsLater} pts` });
@@ -232,13 +255,15 @@ async function handlePlay(interaction) {
       const u = getUser(d, interaction.user.id);
       resetDailyIfNeeded(u);
       const pts = game.attempts === 1 ? guild.settings.pointsFirst : guild.settings.pointsLater;
-      u.totalPoints += pts;
-      u.weeklyPoints += pts;
+      if (!isTesting) {
+        u.totalPoints += pts;
+        u.weeklyPoints += pts;
+      }
       saveData(d);
 
       const winEmbed = new EmbedBuilder()
-        .setTitle('Correct!')
-        .setDescription(`The word was **${word}**.\nYou earned **${pts}** points.`)
+        .setTitle(`${EMOJIS.win} Correct!`)
+        .setDescription(`The word was **${word}**.\n${isTesting ? '🧪 Testing mode — no points saved.' : `You earned **${pts}** points.`}`)
         .setColor(0x57F287);
       await msg.reply({ embeds: [winEmbed] });
     } else {
@@ -263,12 +288,12 @@ async function handleLeaderboard(interaction) {
     .slice(0, 10);
 
   if (sorted.length === 0) {
-    return interaction.reply({ content: 'No scores yet.', ephemeral: true });
+    return interaction.reply({ content: 'No scores yet.', flags: MessageFlags.Ephemeral });
   }
 
   const lines = sorted.map(([id, pts], i) => `${i + 1}. <@${id}> — **${pts}** points`);
   const embed = new EmbedBuilder()
-    .setTitle('Wordlur Leaderboard (All-Time)')
+    .setTitle(`${EMOJIS.leaderboard} Wordlur Leaderboard (All-Time)`)
     .setDescription(lines.join('\n'))
     .setColor(0xFEE75C);
 
@@ -277,10 +302,10 @@ async function handleLeaderboard(interaction) {
 
 async function handleSettings(interaction) {
   if (!interaction.memberPermissions) {
-    return interaction.reply({ content: 'This command can only be used in a server.', ephemeral: true });
+    return interaction.reply({ content: 'This command can only be used in a server.', flags: MessageFlags.Ephemeral });
   }
   if (!interaction.memberPermissions.has(PermissionFlagsBits.ManageGuild)) {
-    return interaction.reply({ content: 'You need Manage Server permission.', ephemeral: true });
+    return interaction.reply({ content: 'You need Manage Server permission.', flags: MessageFlags.Ephemeral });
   }
 
   const data = loadData();
@@ -301,27 +326,27 @@ async function handleSettings(interaction) {
         { name: 'Weekly Role', value: s.weeklyRole ? `<@&${s.weeklyRole}>` : 'Not set', inline: true }
       )
       .setColor(0x5865F2);
-    return interaction.reply({ embeds: [embed], ephemeral: true });
+    return interaction.reply({ embeds: [embed], flags: MessageFlags.Ephemeral });
   }
 
   if (sub === 'cooldown') {
     const val = interaction.options.getInteger('seconds');
     if (val > LIMITS.cooldown.max) {
-      return interaction.reply({ content: `Cooldown cannot exceed ${LIMITS.cooldown.max} seconds (1 hour).`, ephemeral: true });
+      return interaction.reply({ content: `Cooldown cannot exceed ${LIMITS.cooldown.max} seconds (1 hour).`, flags: MessageFlags.Ephemeral });
     }
     guild.settings.cooldown = val;
   }
   else if (sub === 'daily_limit') {
     const val = interaction.options.getInteger('count');
     if (val > LIMITS.dailyLimit.max) {
-      return interaction.reply({ content: `Daily limit cannot exceed ${LIMITS.dailyLimit.max} games.`, ephemeral: true });
+      return interaction.reply({ content: `Daily limit cannot exceed ${LIMITS.dailyLimit.max} games.`, flags: MessageFlags.Ephemeral });
     }
     guild.settings.dailyLimit = val;
   }
   else if (sub === 'points_first') {
     const val = interaction.options.getInteger('points');
     if (val > LIMITS.pointsFirst.max) {
-      return interaction.reply({ content: `First-guess points cannot exceed ${LIMITS.pointsFirst.max}.`, ephemeral: true });
+      return interaction.reply({ content: `First-guess points cannot exceed ${LIMITS.pointsFirst.max}.`, flags: MessageFlags.Ephemeral });
     }
     guild.settings.pointsFirst = val;
     if (guild.settings.pointsLater > val) {
@@ -331,37 +356,37 @@ async function handleSettings(interaction) {
   else if (sub === 'points_later') {
     const val = interaction.options.getInteger('points');
     if (val > LIMITS.pointsLater.max) {
-      return interaction.reply({ content: `Later-guess points cannot exceed ${LIMITS.pointsLater.max}.`, ephemeral: true });
+      return interaction.reply({ content: `Later-guess points cannot exceed ${LIMITS.pointsLater.max}.`, flags: MessageFlags.Ephemeral });
     }
     if (val > guild.settings.pointsFirst) {
-      return interaction.reply({ content: `Later-guess points cannot exceed first-guess points (${guild.settings.pointsFirst}).`, ephemeral: true });
+      return interaction.reply({ content: `Later-guess points cannot exceed first-guess points (${guild.settings.pointsFirst}).`, flags: MessageFlags.Ephemeral });
     }
     guild.settings.pointsLater = val;
   }
   else if (sub === 'game_timeout') {
     const val = interaction.options.getInteger('seconds');
     if (val > LIMITS.gameTimeout.max) {
-      return interaction.reply({ content: `Game timeout cannot exceed ${LIMITS.gameTimeout.max} seconds (10 minutes).`, ephemeral: true });
+      return interaction.reply({ content: `Game timeout cannot exceed ${LIMITS.gameTimeout.max} seconds (10 minutes).`, flags: MessageFlags.Ephemeral });
     }
     guild.settings.gameTimeout = val;
   }
   else if (sub === 'weekly_role') {
     const role = interaction.options.getRole('role');
-    if (!role) return interaction.reply({ content: 'Role not found.', ephemeral: true });
+    if (!role) return interaction.reply({ content: 'Role not found.', flags: MessageFlags.Ephemeral });
     guild.settings.weeklyRole = role.id;
   }
 
   clampSettings(guild.settings);
   saveData(data);
-  await interaction.reply({ content: `Updated **${sub}** successfully.`, ephemeral: true });
+  await interaction.reply({ content: `Updated **${sub}** successfully.`, flags: MessageFlags.Ephemeral });
 }
 
 async function handleChannel(interaction) {
   if (!interaction.memberPermissions) {
-    return interaction.reply({ content: 'This command can only be used in a server.', ephemeral: true });
+    return interaction.reply({ content: 'This command can only be used in a server.', flags: MessageFlags.Ephemeral });
   }
   if (!interaction.memberPermissions.has(PermissionFlagsBits.ManageChannels)) {
-    return interaction.reply({ content: 'You need Manage Channels permission.', ephemeral: true });
+    return interaction.reply({ content: 'You need Manage Channels permission.', flags: MessageFlags.Ephemeral });
   }
 
   const data = loadData();
@@ -370,31 +395,31 @@ async function handleChannel(interaction) {
   const channel = interaction.options.getChannel('channel');
 
   if (!channel) {
-    return interaction.reply({ content: 'Channel not found.', ephemeral: true });
+    return interaction.reply({ content: 'Channel not found.', flags: MessageFlags.Ephemeral });
   }
 
   if (sub === 'setup') {
     guild.mainChannel = channel.id;
     guild.ignoredChannels = guild.ignoredChannels.filter(id => id !== channel.id);
     saveData(data);
-    return interaction.reply({ content: `Main channel set to ${channel}.`, ephemeral: true });
+    return interaction.reply({ content: `Main channel set to ${channel}.`, flags: MessageFlags.Ephemeral });
   }
 
   if (sub === 'ignore') {
     if (guild.mainChannel === channel.id) {
-      return interaction.reply({ content: 'Cannot ignore the main channel.', ephemeral: true });
+      return interaction.reply({ content: 'Cannot ignore the main channel.', flags: MessageFlags.Ephemeral });
     }
     if (!guild.ignoredChannels.includes(channel.id)) {
       guild.ignoredChannels.push(channel.id);
       saveData(data);
     }
-    return interaction.reply({ content: `${channel} is now ignored.`, ephemeral: true });
+    return interaction.reply({ content: `${channel} is now ignored.`, flags: MessageFlags.Ephemeral });
   }
 
   if (sub === 'remove') {
     guild.ignoredChannels = guild.ignoredChannels.filter(id => id !== channel.id);
     saveData(data);
-    return interaction.reply({ content: `${channel} removed from ignore list.`, ephemeral: true });
+    return interaction.reply({ content: `${channel} removed from ignore list.`, flags: MessageFlags.Ephemeral });
   }
 }
 
@@ -437,7 +462,7 @@ function startWeeklyCron() {
         if (member) await member.roles.add(role).catch(() => {});
         if (guild.mainChannel) {
           const ch = await g.channels.fetch(guild.mainChannel).catch(() => null);
-          if (ch) ch.send(`🏆 Weekly winner: <@${winnerId}> with **${sorted[0][1]}** points! +100 bonus points awarded.`);
+          if (ch) ch.send(`${EMOJIS.crown} Weekly winner: <@${winnerId}> with **${sorted[0][1]}** points! +100 bonus points awarded.`);
         }
       }
     }
@@ -446,6 +471,113 @@ function startWeeklyCron() {
     data.weekly.lastReset = new Date().toISOString();
     saveData(data);
   });
+}
+
+async function handleBot(interaction) {
+  if (!isBotDev(interaction.user.id)) {
+    return interaction.reply({ content: 'You do not have permission to use this command.', flags: MessageFlags.Ephemeral });
+  }
+
+  if (SUPPORT_GUILD_ID && interaction.guildId !== SUPPORT_GUILD_ID) {
+    return interaction.reply({ content: 'This command can only be used in the support server.', flags: MessageFlags.Ephemeral });
+  }
+
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  const sub = interaction.options.getSubcommand();
+
+  if (sub === 'stats') {
+    const data = loadData();
+    const totalUsers = Object.keys(data.users).length;
+    const totalGames = Object.values(data.users).reduce((sum, u) => sum + (u.gamesPlayed || 0), 0);
+    const uptime = Math.floor(client.uptime / 1000);
+    const hours = Math.floor(uptime / 3600);
+    const minutes = Math.floor((uptime % 3600) / 60);
+    const mem = Math.round(process.memoryUsage().heapUsed / 1024 / 1024);
+
+    const embed = new EmbedBuilder()
+      .setTitle(`${EMOJIS.logo} Wordlur Bot Statistics`)
+      .addFields(
+        { name: 'Servers', value: `${client.guilds.cache.size}`, inline: true },
+        { name: 'Tracked Users', value: `${totalUsers}`, inline: true },
+        { name: 'Total Games Played', value: `${totalGames}`, inline: true },
+        { name: 'Uptime', value: `${hours}h ${minutes}m`, inline: true },
+        { name: 'Memory Usage', value: `${mem} MB`, inline: true },
+        { name: 'Version', value: '1.2.0', inline: true },
+        { name: 'Active Games', value: `${activeGames.size}`, inline: true },
+        { name: 'Testing Channels', value: `${testingChannels.size}`, inline: true }
+      )
+      .setColor(0x5865F2);
+    return interaction.editReply({ embeds: [embed] });
+  }
+
+  if (sub === 'testing') {
+    const channel = interaction.options.getChannel('channel');
+    const mode = interaction.options.getString('mode');
+    if (mode === 'enable') {
+      testingChannels.add(channel.id);
+      return interaction.editReply({ content: `Testing mode **enabled** for ${channel}. Games here won't save points.` });
+    }
+    testingChannels.delete(channel.id);
+    return interaction.editReply({ content: `Testing mode **disabled** for ${channel}.` });
+  }
+
+  if (sub === 'reset') {
+    const user = interaction.options.getUser('user');
+    const data = loadData();
+    if (!data.users[user.id]) {
+      return interaction.editReply({ content: `User ${user} has no data.` });
+    }
+    data.users[user.id].totalPoints = 0;
+    data.users[user.id].weeklyPoints = 0;
+    data.users[user.id].dailyCount = 0;
+    saveData(data);
+    return interaction.editReply({ content: `Reset points for ${user}.` });
+  }
+
+  if (sub === 'givepoints') {
+    const user = interaction.options.getUser('user');
+    const amount = interaction.options.getInteger('amount');
+    const data = loadData();
+    const u = getUser(data, user.id);
+    u.totalPoints += amount;
+    u.weeklyPoints += amount;
+    saveData(data);
+    return interaction.editReply({ content: `Gave **${amount}** points to ${user}.` });
+  }
+
+  if (sub === 'broadcast') {
+    const channel = interaction.options.getChannel('channel');
+    const message = interaction.options.getString('message');
+    try {
+      await channel.send({ content: message });
+      return interaction.editReply({ content: `Message sent to ${channel}.` });
+    } catch (e) {
+      return interaction.editReply({ content: `Failed to send: ${e.message}` });
+    }
+  }
+
+  if (sub === 'reload') {
+    try {
+      const data = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
+      return interaction.editReply({ content: `Data file reloaded and validated (${Object.keys(data.users || {}).length} tracked users).` });
+    } catch (e) {
+      return interaction.editReply({ content: `Reload failed: ${e.message}` });
+    }
+  }
+
+  if (sub === 'debug') {
+    const errs = recentErrors.slice(-5).map(e => `• ${e}`).join('\n') || 'No recent errors.';
+    const embed = new EmbedBuilder()
+      .setTitle('Debug Info')
+      .addFields(
+        { name: 'Active Games', value: `${activeGames.size}`, inline: true },
+        { name: 'Cooldowns', value: `${cooldowns.size}`, inline: true },
+        { name: 'Testing Channels', value: `${testingChannels.size}`, inline: true },
+        { name: 'Recent Errors', value: errs.slice(0, 1024) }
+      )
+      .setColor(0xFEE75C);
+    return interaction.editReply({ embeds: [embed] });
+  }
 }
 
 client.login(process.env.DISCORD_TOKEN);

@@ -1,15 +1,73 @@
 require('dotenv').config();
-const { REST, Routes } = require('discord.js');
+const { REST, Routes, SlashCommandBuilder } = require('discord.js');
 
 const rest = new REST({ version: '10' }).setToken(process.env.DISCORD_TOKEN);
+const commands = [
+  new SlashCommandBuilder()
+    .setName('play')
+    .setDescription('Start a Wordlur game'),
+  new SlashCommandBuilder()
+    .setName('leaderboard')
+    .setDescription('View the all-time leaderboard'),
+  new SlashCommandBuilder()
+    .setName('settings')
+    .setDescription('View or update Wordlur settings')
+    .addSubcommand(sub => sub.setName('view').setDescription('View current settings'))
+    .addSubcommand(sub => sub.setName('cooldown').setDescription('Set the play cooldown')
+      .addIntegerOption(opt => opt.setName('seconds').setDescription('Cooldown in seconds').setRequired(true).setMinValue(0).setMaxValue(3600)))
+    .addSubcommand(sub => sub.setName('daily_limit').setDescription('Set the daily game limit')
+      .addIntegerOption(opt => opt.setName('count').setDescription('Games per day').setRequired(true).setMinValue(1).setMaxValue(15)))
+    .addSubcommand(sub => sub.setName('points_first').setDescription('Set points for a first-guess win')
+      .addIntegerOption(opt => opt.setName('points').setDescription('Points').setRequired(true).setMinValue(1).setMaxValue(100)))
+    .addSubcommand(sub => sub.setName('points_later').setDescription('Set points for a later-guess win')
+      .addIntegerOption(opt => opt.setName('points').setDescription('Points').setRequired(true).setMinValue(1).setMaxValue(50)))
+    .addSubcommand(sub => sub.setName('game_timeout').setDescription('Set the game timeout')
+      .addIntegerOption(opt => opt.setName('seconds').setDescription('Timeout in seconds').setRequired(true).setMinValue(30).setMaxValue(600)))
+    .addSubcommand(sub => sub.setName('weekly_role').setDescription('Set the weekly winner role')
+      .addRoleOption(opt => opt.setName('role').setDescription('Role to assign').setRequired(true))),
+  new SlashCommandBuilder()
+    .setName('channel')
+    .setDescription('Configure Wordlur channels')
+    .addSubcommand(sub => sub.setName('setup').setDescription('Set the main game channel')
+      .addChannelOption(opt => opt.setName('channel').setDescription('Main game channel').setRequired(true)))
+    .addSubcommand(sub => sub.setName('ignore').setDescription('Ignore a channel')
+      .addChannelOption(opt => opt.setName('channel').setDescription('Channel to ignore').setRequired(true)))
+    .addSubcommand(sub => sub.setName('remove').setDescription('Stop ignoring a channel')
+      .addChannelOption(opt => opt.setName('channel').setDescription('Channel to unignore').setRequired(true))),
+  new SlashCommandBuilder()
+    .setName('bot')
+    .setDescription('Bot developer commands (restricted)')
+    .addSubcommand(sub =>
+      sub.setName('stats').setDescription('View bot statistics'))
+    .addSubcommand(sub =>
+      sub.setName('testing').setDescription('Toggle testing mode for a channel')
+        .addChannelOption(opt => opt.setName('channel').setDescription('Channel to toggle').setRequired(true))
+        .addStringOption(opt => opt.setName('mode').setDescription('enable or disable').setRequired(true)
+          .addChoices({ name: 'enable', value: 'enable' }, { name: 'disable', value: 'disable' })))
+    .addSubcommand(sub =>
+      sub.setName('reset').setDescription('Reset points for a user')
+        .addUserOption(opt => opt.setName('user').setDescription('User to reset').setRequired(true)))
+    .addSubcommand(sub =>
+      sub.setName('givepoints').setDescription('Give points to a user')
+        .addUserOption(opt => opt.setName('user').setDescription('User to reward').setRequired(true))
+        .addIntegerOption(opt => opt.setName('amount').setDescription('Points (max 500)').setRequired(true).setMinValue(1).setMaxValue(500)))
+    .addSubcommand(sub =>
+      sub.setName('broadcast').setDescription('Send a message to a channel')
+        .addChannelOption(opt => opt.setName('channel').setDescription('Target channel').setRequired(true))
+        .addStringOption(opt => opt.setName('message').setDescription('Message to send').setRequired(true).setMaxLength(1900)))
+    .addSubcommand(sub =>
+      sub.setName('reload').setDescription('Reload data.json from disk'))
+    .addSubcommand(sub =>
+      sub.setName('debug').setDescription('View diagnostic info'))
+].map(command => command.toJSON());
 
 (async () => {
   try {
     await rest.put(
-      Routes.applicationGuildCommands(process.env.CLIENT_ID, process.env.GUILD_ID),
-      { body: [] }
+      Routes.applicationGuildCommands(process.env.CLIENT_ID, '1576950538082455722'),
+      { body: commands }
     );
-    console.log('Guild commands cleared.');
+    console.log('Guild commands deployed.');
   } catch (error) {
     console.error(error);
   }
