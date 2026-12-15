@@ -67,7 +67,7 @@ const commands = [
 (async () => {
   try {
     await rest.put(
-      Routes.applicationGuildCommands(process.env.CLIENT_ID, '1576950538082455722'),
+      Routes.applicationCommands(process.env.CLIENT_ID),
       { body: commands }
     );
     console.log('Guild commands deployed.');
