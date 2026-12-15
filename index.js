@@ -29,6 +29,14 @@ const LIMITS = {
   gameTimeout: { min: 30, max: 600 }
 };
 
+const BOX_DROP_RATES = { bronze: 5, diamond: 3, wordy: 3 };
+
+const BOX_REWARDS = {
+  bronze: { points: [50, 150], boosts: ['2x', '3hints'], boostTurns: 1 },
+  diamond: { points: [200, 500], boosts: ['2x', '3hints'], boostTurns: 3 },
+  wordy: { points: [300, 800], boosts: ['2x', '3hints'], boostTurns: 5, title: 'Wordy Master' }
+};
+
 const WORDS = [
   'apple','brave','crane','drove','eagle','flame','grape','house','input','joker',
   'knife','lemon','music','night','ocean','piano','queen','radio','stone','tiger',
@@ -105,7 +113,19 @@ function getUser(data, userId) {
       lastPlayed: 0,
       dailyCount: 0,
       gamesPlayed: 0,
-      lastDailyReset: new Date().toISOString().slice(0, 10)
+      lastDailyReset: new Date().toISOString().slice(0, 10),
+      inventory: {
+        boxes: { bronze: 0, diamond: 0, wordy: 0 },
+        boosts: { '2x': 0, '3hints': 0 },
+        titles: []
+      }
+    };
+  }
+  if (!data.users[userId].inventory) {
+    data.users[userId].inventory = {
+      boxes: { bronze: 0, diamond: 0, wordy: 0 },
+      boosts: { '2x': 0, '3hints': 0 },
+      titles: []
     };
   }
   return data.users[userId];
@@ -130,10 +150,36 @@ function pickWord() {
   return word;
 }
 
-function maskWord(word) {
+function rollBox() {
+  const r = Math.random() * 100;
+  if (r < BOX_DROP_RATES.wordy) return 'wordy';
+  if (r < BOX_DROP_RATES.wordy + BOX_DROP_RATES.diamond) return 'diamond';
+  if (r < BOX_DROP_RATES.wordy + BOX_DROP_RATES.diamond + BOX_DROP_RATES.bronze) return 'bronze';
+  return null;
+}
+
+function openBox(user, boxType) {
+  const reward = BOX_REWARDS[boxType];
+  const pts = Math.floor(Math.random() * (reward.points[1] - reward.points[0] + 1)) + reward.points[0];
+  user.totalPoints += pts;
+  user.weeklyPoints += pts;
+
+  const boostType = reward.boosts[Math.floor(Math.random() * reward.boosts.length)];
+  user.inventory.boosts[boostType] = (user.inventory.boosts[boostType] || 0) + reward.boostTurns;
+
+  let title = null;
+  if (reward.title && !user.inventory.titles.includes(reward.title)) {
+    user.inventory.titles.push(reward.title);
+    title = reward.title;
+  }
+
+  return { pts, boostType, boostTurns: reward.boostTurns, title };
+}
+
+function maskWord(word, hintCount = 2) {
   const letters = word.split('');
   const visibleIndices = new Set();
-  const count = Math.max(1, Math.floor(word.length / 2));
+  const count = Math.max(1, Math.min(hintCount, word.length));
   while (visibleIndices.size < count) {
     visibleIndices.add(Math.floor(Math.random() * word.length));
   }
@@ -157,6 +203,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
   try {
     if (interaction.commandName === 'play') await handlePlay(interaction);
     else if (interaction.commandName === 'leaderboard') await handleLeaderboard(interaction);
+    else if (interaction.commandName === 'inventory') await handleInventory(interaction);
     else if (interaction.commandName === 'settings') await handleSettings(interaction);
     else if (interaction.commandName === 'channel') await handleChannel(interaction);
     else if (interaction.commandName === 'bot') await handleBot(interaction);
@@ -203,6 +250,16 @@ async function handlePlay(interaction) {
   }
 
   const user = getUser(data, interaction.user.id);
+  let use2x = false;
+  let useHints = 2;
+  if (user.inventory.boosts['2x'] > 0) {
+    use2x = true;
+    user.inventory.boosts['2x'] -= 1;
+  }
+  if (user.inventory.boosts['3hints'] > 0) {
+    useHints = 3;
+    user.inventory.boosts['3hints'] -= 1;
+  }
   resetDailyIfNeeded(user);
 
   const now = Date.now();
@@ -224,7 +281,7 @@ async function handlePlay(interaction) {
   }
 
   const word = pickWord();
-  const masked = maskWord(word);
+  const masked = maskWord(word, useHints);
   activeGames.set(channelId, { word, attempts: 0, userId: interaction.user.id });
   user.dailyCount += 1;
   user.gamesPlayed = (user.gamesPlayed || 0) + 1;
@@ -255,15 +312,28 @@ async function handlePlay(interaction) {
       const u = getUser(d, interaction.user.id);
       resetDailyIfNeeded(u);
       const pts = game.attempts === 1 ? guild.settings.pointsFirst : guild.settings.pointsLater;
+      let finalPts = pts;
+      if (use2x) finalPts *= 2;
+
       if (!isTesting) {
-        u.totalPoints += pts;
-        u.weeklyPoints += pts;
+        u.totalPoints += finalPts;
+        u.weeklyPoints += finalPts;
       }
       saveData(d);
 
+      let boxMsg = '';
+      if (!isTesting) {
+        const dropped = rollBox();
+        if (dropped) {
+          const reward = openBox(u, dropped);
+          saveData(d);
+          boxMsg = `\n\n📦 You found a **${dropped.charAt(0).toUpperCase() + dropped.slice(1)} Box**! +${reward.pts} points, ${reward.boostType} x${reward.boostTurns}${reward.title ? `, new title: **${reward.title}**` : ''}`;
+        }
+      }
+
       const winEmbed = new EmbedBuilder()
         .setTitle(`${EMOJIS.win} Correct!`)
-        .setDescription(`The word was **${word}**.\n${isTesting ? '🧪 Testing mode — no points saved.' : `You earned **${pts}** points.`}`)
+        .setDescription(`The word was **${word}**.\n${isTesting ? '🧪 Testing mode — no points saved.' : `You earned **${finalPts}** points.${use2x ? ' (2x boost applied)' : ''}`}${boxMsg}`)
         .setColor(0x57F287);
       await msg.reply({ embeds: [winEmbed] });
     } else {
@@ -282,22 +352,43 @@ async function handlePlay(interaction) {
 async function handleLeaderboard(interaction) {
   const data = loadData();
   const sorted = Object.entries(data.users)
-    .map(([id, u]) => [id, u.totalPoints || 0])
+    .map(([id, u]) => [id, u.weeklyPoints || 0])
     .filter(([, pts]) => pts > 0)
     .sort((a, b) => b[1] - a[1])
     .slice(0, 10);
 
   if (sorted.length === 0) {
-    return interaction.reply({ content: 'No scores yet.', flags: MessageFlags.Ephemeral });
+    return interaction.reply({ content: 'No scores yet this week.', flags: MessageFlags.Ephemeral });
   }
 
   const lines = sorted.map(([id, pts], i) => `${i + 1}. <@${id}> — **${pts}** points`);
   const embed = new EmbedBuilder()
-    .setTitle(`${EMOJIS.leaderboard} Wordlur Leaderboard (All-Time)`)
+    .setTitle('Wordlur Weekly Leaderboard')
     .setDescription(lines.join('\n'))
-    .setColor(0xFEE75C);
+    .setColor(0xFEE75C)
+    .setFooter({ text: 'Resets every Sunday at 00:00 UTC' });
 
   await interaction.reply({ embeds: [embed] });
+}
+
+async function handleInventory(interaction) {
+  const data = loadData();
+  const user = getUser(data, interaction.user.id);
+  const inv = user.inventory;
+
+  const embed = new EmbedBuilder()
+    .setTitle('Your Wordlur Inventory')
+    .addFields(
+      { name: 'Total Points', value: `${user.totalPoints}`, inline: true },
+      { name: 'Weekly Points', value: `${user.weeklyPoints}`, inline: true },
+      { name: 'Games Played', value: `${user.gamesPlayed || 0}`, inline: true },
+      { name: '📦 Boxes', value: `Bronze: ${inv.boxes.bronze}\nDiamond: ${inv.boxes.diamond}\nWordy: ${inv.boxes.wordy}`, inline: true },
+      { name: '⚡ Boosts', value: `2x: ${inv.boosts['2x']} turns\n3 Hints: ${inv.boosts['3hints']} turns`, inline: true },
+      { name: '🏅 Titles', value: inv.titles.length > 0 ? inv.titles.join('\n') : 'None', inline: true }
+    )
+    .setColor(0x5865F2);
+
+  await interaction.reply({ embeds: [embed], flags: MessageFlags.Ephemeral });
 }
 
 async function handleSettings(interaction) {
@@ -448,8 +539,12 @@ function startWeeklyCron() {
     if (sorted.length > 0) {
       const [winnerId] = sorted[0];
       data.weekly.leader = winnerId;
-      const winner = data.users[winnerId];
+      const winner = getUser(data, winnerId);
       winner.totalPoints += 100;
+      winner.inventory.boxes.wordy = (winner.inventory.boxes.wordy || 0) + 1;
+      if (!winner.inventory.titles.includes('Weekly Champion')) {
+        winner.inventory.titles.push('Weekly Champion');
+      }
       winner.weeklyPoints = 0;
 
       for (const [guildId, guild] of Object.entries(data.guilds)) {
@@ -462,7 +557,7 @@ function startWeeklyCron() {
         if (member) await member.roles.add(role).catch(() => {});
         if (guild.mainChannel) {
           const ch = await g.channels.fetch(guild.mainChannel).catch(() => null);
-          if (ch) ch.send(`${EMOJIS.crown} Weekly winner: <@${winnerId}> with **${sorted[0][1]}** points! +100 bonus points awarded.`);
+          if (ch) ch.send(`🏆 Weekly winner: <@${winnerId}> with **${sorted[0][1]}** points! They received a **Wordy Box** and the **Weekly Champion** title.`);
         }
       }
     }

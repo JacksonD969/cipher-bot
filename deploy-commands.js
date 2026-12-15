@@ -8,7 +8,10 @@ const commands = [
     .setDescription('Start a Wordlur game'),
   new SlashCommandBuilder()
     .setName('leaderboard')
-    .setDescription('View the all-time leaderboard'),
+    .setDescription('View the weekly leaderboard'),
+  new SlashCommandBuilder()
+    .setName('inventory')
+    .setDescription('View your Wordlur inventory, boosts, and titles'),
   new SlashCommandBuilder()
     .setName('settings')
     .setDescription('View or update Wordlur settings')
