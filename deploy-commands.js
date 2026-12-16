@@ -5,13 +5,13 @@ const rest = new REST({ version: '10' }).setToken(process.env.DISCORD_TOKEN);
 const commands = [
   new SlashCommandBuilder()
     .setName('play')
-    .setDescription('Start a Wordlur game'),
+    .setDescription('Start a Cipher game'),
   new SlashCommandBuilder()
     .setName('leaderboard')
     .setDescription('View the weekly leaderboard'),
   new SlashCommandBuilder()
     .setName('inventory')
-    .setDescription('View your Wordlur inventory, boosts, and titles'),
+    .setDescription('View your Cipher inventory, boosts, and titles'),
   new SlashCommandBuilder()
     .setName('box')
     .setDescription('Manage and open your boxes')
@@ -28,12 +28,10 @@ const commands = [
     .setDescription('View the current seasonal event and your progress'),
   new SlashCommandBuilder()
     .setName('settings')
-    .setDescription('View or update Wordlur settings')
+    .setDescription('View or update Cipher settings')
     .addSubcommand(sub => sub.setName('view').setDescription('View current settings'))
     .addSubcommand(sub => sub.setName('cooldown').setDescription('Set the play cooldown')
       .addIntegerOption(opt => opt.setName('seconds').setDescription('Cooldown in seconds').setRequired(true).setMinValue(0).setMaxValue(3600)))
-    .addSubcommand(sub => sub.setName('daily_limit').setDescription('Set the daily game limit')
-      .addIntegerOption(opt => opt.setName('count').setDescription('Games per day').setRequired(true).setMinValue(1).setMaxValue(15)))
     .addSubcommand(sub => sub.setName('points_first').setDescription('Set points for a first-guess win')
       .addIntegerOption(opt => opt.setName('points').setDescription('Points').setRequired(true).setMinValue(1).setMaxValue(100)))
     .addSubcommand(sub => sub.setName('points_later').setDescription('Set points for a later-guess win')
@@ -44,7 +42,7 @@ const commands = [
       .addRoleOption(opt => opt.setName('role').setDescription('Role to assign').setRequired(true))),
   new SlashCommandBuilder()
     .setName('channel')
-    .setDescription('Configure Wordlur channels')
+    .setDescription('Configure Cipher channels')
     .addSubcommand(sub => sub.setName('setup').setDescription('Set the main game channel')
       .addChannelOption(opt => opt.setName('channel').setDescription('Main game channel').setRequired(true)))
     .addSubcommand(sub => sub.setName('ignore').setDescription('Ignore a channel')

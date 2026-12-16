@@ -1,10 +1,10 @@
-wordlur_win=
+cipher_win=
 1580687292798992544
-wordlur_play=	
+cipher_play=	
 1580687290928341204
-wordlur_crown=	
+cipher_crown=	
 1580687284204998837
-wordlur_leaderboard=	
+cipher_leaderboard=	
 1580687286734036992
-wordlur_logo=	
+cipher_logo=	
 1580687288818733236

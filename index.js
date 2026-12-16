@@ -5,11 +5,11 @@ const cron = require('node-cron');
 
 const BOT_DEVS = (process.env.BOT_DEVS || '').split(',').map(id => id.trim()).filter(Boolean);
 const EMOJIS = {
-  win: '<:wordlur_win:1580687292798992544>',
-  play: '<:wordlur_play:1580687290928341204>',
-  crown: '<:wordlur_crown:1580687284204998837>',
-  leaderboard: '<:wordlur_leaderboard:1580687286734036992>',
-  logo: '<:wordlur_logo:1580687288818733236>'
+  win: '<:cipher_win:1580687292798992544>',
+  play: '<:cipher_play:1580687290928341204>',
+  crown: '<:cipher_crown:1580687284204998837>',
+  leaderboard: '<:cipher_leaderboard:1580687286734036992>',
+  logo: '<:cipher_logo:1580687288818733236>'
 };
 const SUPPORT_GUILD_ID = process.env.SUPPORT_GUILD_ID || '';
 
@@ -21,9 +21,9 @@ const testingChannels = new Set();
 const recentErrors = [];
 
 const DATA_FILE = '/data/data.json';
+const DAILY_POINTS_CAP = 500;
 const LIMITS = {
   cooldown: { min: 0, max: 3600 },
-  dailyLimit: { min: 1, max: 15 },
   pointsFirst: { min: 1, max: 100 },
   pointsLater: { min: 1, max: 50 },
   gameTimeout: { min: 30, max: 600 }
@@ -295,7 +295,6 @@ const WORDS = [
 
 const DEFAULT_SETTINGS = {
   cooldown: 300,
-  dailyLimit: 10,
   pointsFirst: 50,
   pointsLater: 25,
   gameTimeout: 120,
@@ -321,7 +320,6 @@ function saveData(data) {
 
 function clampSettings(settings) {
   settings.cooldown = Math.min(Math.max(settings.cooldown, LIMITS.cooldown.min), LIMITS.cooldown.max);
-  settings.dailyLimit = Math.min(Math.max(settings.dailyLimit, LIMITS.dailyLimit.min), LIMITS.dailyLimit.max);
   settings.pointsFirst = Math.min(Math.max(settings.pointsFirst, LIMITS.pointsFirst.min), LIMITS.pointsFirst.max);
   settings.pointsLater = Math.min(Math.max(settings.pointsLater, LIMITS.pointsLater.min), LIMITS.pointsLater.max);
   settings.gameTimeout = Math.min(Math.max(settings.gameTimeout, LIMITS.gameTimeout.min), LIMITS.gameTimeout.max);
@@ -355,6 +353,7 @@ function getUser(data, userId) {
       weeklyPoints: 0,
       lastPlayed: 0,
       dailyCount: 0,
+      dailyPoints: 0,
       gamesPlayed: 0,
       winStreak: 0,
       bestWinStreak: 0,
@@ -374,6 +373,7 @@ function getUser(data, userId) {
     };
   }
   const user = data.users[userId];
+  if (user.dailyPoints === undefined) user.dailyPoints = 0;
   user.winStreak = user.winStreak || 0;
   user.bestWinStreak = user.bestWinStreak || 0;
   if (!user.inventory.boxes) user.inventory.boxes = { bronze: 0, diamond: 0, wordy: 0 };
@@ -392,6 +392,7 @@ function resetDailyIfNeeded(user) {
   const today = new Date().toISOString().slice(0, 10);
   if (user.lastDailyReset !== today) {
     user.dailyCount = 0;
+    user.dailyPoints = 0;
     user.lastDailyReset = today;
   }
 }
@@ -551,7 +552,7 @@ const client = new Client({
 });
 
 client.once(Events.ClientReady, (c) => {
-  console.log(`Wordlur is online as ${c.user.tag}`);
+  console.log(`Cipher is online as ${c.user.tag}`);
   startWeeklyCron();
   startEventCron();
 });
@@ -588,14 +589,14 @@ async function handlePlay(interaction) {
 
   if (!guild.mainChannel) {
     return interaction.reply({
-      content: 'Wordlur is not set up in this server. An admin must run `/channel setup` first.',
+      content: 'Cipher is not set up in this server. An admin must run `/channel setup` first.',
       flags: MessageFlags.Ephemeral
     });
   }
 
   if (channelId !== guild.mainChannel) {
     return interaction.reply({
-      content: `Wordlur only works in <#${guild.mainChannel}>.`,
+      content: `Cipher only works in <#${guild.mainChannel}>.`,
       flags: MessageFlags.Ephemeral
     });
   }
@@ -627,6 +628,7 @@ async function handlePlay(interaction) {
     ? `\n\n⚡ Boosts used for this game (consumed at start): ${activeBoosts.join(' and ')}.`
     : '';
   resetDailyIfNeeded(user);
+  const overCap = (user.dailyPoints || 0) >= DAILY_POINTS_CAP;
 
   const now = Date.now();
   const lastPlay = cooldowns.get(interaction.user.id) || 0;
@@ -635,13 +637,6 @@ async function handlePlay(interaction) {
     const remaining = guild.settings.cooldown - elapsed;
     return interaction.reply({
       content: `Cooldown active. Try again in **${remaining}s**.`,
-      flags: MessageFlags.Ephemeral
-    });
-  }
-
-  if (user.dailyCount >= guild.settings.dailyLimit) {
-    return interaction.reply({
-      content: `Daily limit reached (${guild.settings.dailyLimit} games). Try again tomorrow.`,
       flags: MessageFlags.Ephemeral
     });
   }
@@ -676,8 +671,8 @@ async function handlePlay(interaction) {
   saveData(data);
 
   const embed = new EmbedBuilder()
-    .setTitle(`${EMOJIS.play} Wordlur`)
-    .setDescription(`Guess the word: **${masked}**\n\nType your guess in this channel.${boostNotice}${eventStartMsg}`)
+    .setTitle(`${EMOJIS.play} Cipher`)
+    .setDescription(`Guess the word: **${masked}**\n\nType your guess in this channel.${overCap ? '\n\n⚠️ You have reached today\'s points cap. You can still play for event tasks, but points won\'t be counted until tomorrow.' : ''}${boostNotice}${eventStartMsg}`)
     .setColor(0x5865F2)
     .setFooter({ text: `First guess = ${guild.settings.pointsFirst} pts | Later = ${guild.settings.pointsLater} pts` });
 
@@ -703,10 +698,12 @@ async function handlePlay(interaction) {
       const pts = game.attempts === 1 ? guild.settings.pointsFirst : guild.settings.pointsLater;
       let finalPts = pts;
       if (use2x) finalPts *= 2;
+      const cappedPts = overCap ? 0 : finalPts;
 
       if (!isTestingNow) {
-        u.totalPoints += finalPts;
-        u.weeklyPoints += finalPts;
+        u.totalPoints += cappedPts;
+        u.weeklyPoints += cappedPts;
+        u.dailyPoints = (u.dailyPoints || 0) + cappedPts;
         u.winStreak += 1;
         if (u.winStreak > u.bestWinStreak) u.bestWinStreak = u.winStreak;
       }
@@ -727,7 +724,7 @@ async function handlePlay(interaction) {
         const stageWasCompleted = progress.completedStages.includes(previousStage);
         const eventUpdates = {
           wins: 1,
-          points: finalPts,
+          points: cappedPts,
           firstGuessWins: game.attempts === 1 ? 1 : 0,
           winStreak: u.winStreak
         };
@@ -746,7 +743,7 @@ async function handlePlay(interaction) {
 
       const winEmbed = new EmbedBuilder()
         .setTitle(`${EMOJIS.win} Correct!`)
-        .setDescription(`The word was **${word}**.\n${isTestingNow ? '🧪 Testing mode — no points saved.' : `You earned **${finalPts}** points.${use2x ? ' (2x boost applied)' : ''}`}${boxMsg}${eventMsg}`)
+        .setDescription(`The word was **${word}**.\n${isTestingNow ? '🧪 Testing mode — no points saved.' : overCap ? '⚠️ Daily points cap reached — **0 points** counted. You can still play for event tasks.' : `You earned **${finalPts}** points.${use2x ? ' (2x boost applied)' : ''}`}${boxMsg}${eventMsg}`)
         .setColor(0x57F287);
       await msg.reply({ embeds: [winEmbed] });
     } else {
@@ -782,7 +779,7 @@ async function handleLeaderboard(interaction) {
 
   const lines = sorted.map(([id, pts], i) => `${i + 1}. <@${id}> — **${pts}** points`);
   const embed = new EmbedBuilder()
-    .setTitle(`${EMOJIS.leaderboard} Wordlur Weekly Leaderboard`)
+    .setTitle(`${EMOJIS.leaderboard} Cipher Weekly Leaderboard`)
     .setDescription(lines.join('\n'))
     .setColor(0xFEE75C)
     .setFooter({ text: 'Resets every Sunday at 00:00 UTC' });
@@ -796,10 +793,11 @@ async function handleInventory(interaction) {
   const inv = user.inventory;
 
   const embed = new EmbedBuilder()
-    .setTitle('Your Wordlur Inventory')
+    .setTitle('Your Cipher Inventory')
     .addFields(
       { name: 'Total Points', value: `${user.totalPoints}`, inline: true },
       { name: 'Weekly Points', value: `${user.weeklyPoints}`, inline: true },
+      { name: 'Daily Points', value: `${user.dailyPoints || 0} / ${DAILY_POINTS_CAP}`, inline: true },
       { name: 'Games Played', value: `${user.gamesPlayed || 0}`, inline: true },
       { name: '📦 Boxes', value: `Bronze: ${inv.boxes.bronze}\nDiamond: ${inv.boxes.diamond}\nWordy: ${inv.boxes.wordy}\n\nUse \`/box open\` to open one.`, inline: true },
       { name: '⚡ Boosts', value: `2x: ${inv.boosts['2x']} turns\n3 Hints: ${inv.boosts['3hints']} turns`, inline: true },
@@ -922,10 +920,9 @@ async function handleSettings(interaction) {
   if (sub === 'view') {
     const s = guild.settings;
     const embed = new EmbedBuilder()
-      .setTitle('Wordlur Settings')
+      .setTitle('Cipher Settings')
       .addFields(
         { name: 'Cooldown', value: `${s.cooldown}s (max ${LIMITS.cooldown.max})`, inline: true },
-        { name: 'Daily Limit', value: `${s.dailyLimit} (max ${LIMITS.dailyLimit.max})`, inline: true },
         { name: 'First Guess Points', value: `${s.pointsFirst} (max ${LIMITS.pointsFirst.max})`, inline: true },
         { name: 'Later Guess Points', value: `${s.pointsLater} (max ${LIMITS.pointsLater.max})`, inline: true },
         { name: 'Game Timeout', value: `${s.gameTimeout}s (max ${LIMITS.gameTimeout.max})`, inline: true },
@@ -942,13 +939,6 @@ async function handleSettings(interaction) {
       return interaction.reply({ content: `Cooldown cannot exceed ${LIMITS.cooldown.max} seconds (1 hour).`, flags: MessageFlags.Ephemeral });
     }
     guild.settings.cooldown = val;
-  }
-  else if (sub === 'daily_limit') {
-    const val = interaction.options.getInteger('count');
-    if (val > LIMITS.dailyLimit.max) {
-      return interaction.reply({ content: `Daily limit cannot exceed ${LIMITS.dailyLimit.max} games.`, flags: MessageFlags.Ephemeral });
-    }
-    guild.settings.dailyLimit = val;
   }
   else if (sub === 'points_first') {
     const val = interaction.options.getInteger('points');
@@ -1144,7 +1134,7 @@ async function handleBot(interaction) {
     const mem = Math.round(process.memoryUsage().heapUsed / 1024 / 1024);
 
     const embed = new EmbedBuilder()
-      .setTitle(`${EMOJIS.logo} Wordlur Bot Statistics`)
+      .setTitle(`${EMOJIS.logo} Cipher Bot Statistics`)
       .addFields(
         { name: 'Servers', value: `${client.guilds.cache.size}`, inline: true },
         { name: 'Tracked Users', value: `${totalUsers}`, inline: true },
