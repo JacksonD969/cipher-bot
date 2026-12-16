@@ -541,7 +541,7 @@ function maskWord(word, hintCount = 2) {
   while (visibleIndices.size < count) {
     visibleIndices.add(Math.floor(Math.random() * word.length));
   }
-  return letters.map((ch, i) => (visibleIndices.has(i) ? ch : '_')).join(' ');
+  return letters.map((ch, i) => (visibleIndices.has(i) ? ch : '__')).join(' ');
 }
 
 const activeGames = new Map();
