@@ -667,23 +667,30 @@ async function handlePlay(interaction) {
   }
 
   const user = getUser(data, interaction.user.id);
+  const want2x = interaction.options.getBoolean('2x') || false;
+  const wantHints = interaction.options.getBoolean('3hints') || false;
+
   let use2x = false;
   let useHints = 2;
-  if (user.inventory.boosts['2x'] > 0) {
+  if (want2x) {
+    if ((user.inventory.boosts['2x'] || 0) <= 0) {
+      return interaction.reply({ content: 'You don\'t have any **2x** boosts.', flags: MessageFlags.Ephemeral });
+    }
     use2x = true;
     user.inventory.boosts['2x'] -= 1;
   }
-  if (user.inventory.boosts['3hints'] > 0) {
+
+  if (wantHints) {
+    if ((user.inventory.boosts['3hints'] || 0) <= 0) {
+      return interaction.reply({ content: 'You don\'t have any **3 hints** boosts.', flags: MessageFlags.Ephemeral });
+    }
     useHints = 3;
     user.inventory.boosts['3hints'] -= 1;
   }
-  const activeBoosts = [
-    use2x ? '2x points' : null,
-    useHints === 3 ? '3 hints' : null
-  ].filter(Boolean);
-  const boostNotice = activeBoosts.length
-    ? `\n\n⚡ Boosts used for this game (consumed at start): ${activeBoosts.join(' and ')}.`
-    : '';
+  const boostNote = [];
+  if (use2x) boostNote.push('2x boost active');
+  if (useHints === 3) boostNote.push('3 hints boost active');
+  const boostText = boostNote.length > 0 ? `\n\n⚡ **Boosts:** ${boostNote.join(', ')}` : '';
   resetDailyIfNeeded(user);
   const overCap = (user.dailyPoints || 0) >= DAILY_POINTS_CAP;
 
@@ -742,7 +749,7 @@ async function handlePlay(interaction) {
 
   const embed = new EmbedBuilder()
     .setTitle(`${EMOJIS.play} Cipher`)
-    .setDescription(`Guess the word: **${masked}**\n\nType your guess in this channel.${overCap ? '\n\n⚠️ You have reached today\'s points cap. You can still play for event tasks, but points won\'t be counted until tomorrow.' : ''}${boostNotice}${eventStartMsg}`)
+    .setDescription(`Guess the word: **${masked}**\n\nType your guess in this channel.${overCap ? '\n\n⚠️ You have reached today\'s points cap. You can still play for event tasks, but points won\'t be counted until tomorrow.' : ''}${boostText}${eventStartMsg}`)
     .setColor(0x5865F2)
     .setFooter({ text: `First guess = ${guild.settings.pointsFirst} pts | Later = ${guild.settings.pointsLater} pts` });
 

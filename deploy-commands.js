@@ -5,7 +5,11 @@ const rest = new REST({ version: '10' }).setToken(process.env.DISCORD_TOKEN);
 const commands = [
   new SlashCommandBuilder()
     .setName('play')
-    .setDescription('Start a Cipher game'),
+    .setDescription('Start a new Cipher game')
+    .addBooleanOption(opt =>
+      opt.setName('2x').setDescription('Use a 2x boost this round').setRequired(false))
+    .addBooleanOption(opt =>
+      opt.setName('3hints').setDescription('Use a 3 hints boost this round').setRequired(false)),
   new SlashCommandBuilder()
     .setName('leaderboard')
     .setDescription('View the weekly leaderboard'),
