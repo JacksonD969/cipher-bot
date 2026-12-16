@@ -545,7 +545,7 @@ function maskWord(word, hintCount = 2) {
 }
 
 const activeGames = new Map();
-const cooldowns = new Map();
+const cooldowns = new Map(); // userId -> { lastPlay, timeout }
 
 const client = new Client({
   intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent]
@@ -631,7 +631,8 @@ async function handlePlay(interaction) {
   const overCap = (user.dailyPoints || 0) >= DAILY_POINTS_CAP;
 
   const now = Date.now();
-  const lastPlay = cooldowns.get(interaction.user.id) || 0;
+  const cdEntry = cooldowns.get(interaction.user.id);
+  const lastPlay = cdEntry ? cdEntry.lastPlay : 0;
   const elapsed = Math.floor((now - lastPlay) / 1000);
   if (elapsed < guild.settings.cooldown) {
     const remaining = guild.settings.cooldown - elapsed;
@@ -667,7 +668,19 @@ async function handlePlay(interaction) {
   activeGames.set(channelId, { word, attempts: 0, userId: interaction.user.id });
   user.dailyCount += 1;
   user.gamesPlayed = (user.gamesPlayed || 0) + 1;
-  cooldowns.set(interaction.user.id, now);
+  if (cdEntry && cdEntry.timeout) clearTimeout(cdEntry.timeout);
+  const timeout = setTimeout(async () => {
+    try {
+      const cooldownUser = await client.users.fetch(interaction.user.id);
+      await cooldownUser.send({
+        content: `⏰ Your Cipher cooldown has ended! You can play again in <#${interaction.channelId}>.`
+      });
+    } catch (err) {
+      console.warn(`Failed to send cooldown-ended DM to user ${interaction.user.id}:`, err);
+    }
+    cooldowns.delete(interaction.user.id);
+  }, guild.settings.cooldown * 1000);
+  cooldowns.set(interaction.user.id, { lastPlay: now, timeout });
   saveData(data);
 
   const embed = new EmbedBuilder()
