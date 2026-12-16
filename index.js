@@ -293,6 +293,59 @@ const WORDS = [
   'wryly','yeast','young','zonal'
 ];
 
+const DAILY_TIPS = [
+  'Use your 3 Hints boost when you are stuck — it reveals an extra letter.',
+  'Save your 2x boost for a round where you feel confident.',
+  'Open your boxes as soon as you get them — boosts help you climb faster.',
+  'The weekly leaderboard resets every Sunday at 00:00 UTC. Play before the reset!',
+  'First-guess wins give 50 points. Take your time before guessing.',
+  'Check `/event` daily to track your event progress.',
+  'Event tasks update automatically after each `/play` round.',
+  'You can ignore channels you do not want Cipher to respond in with `/channel ignore`.',
+  'Admins can set a weekly champion role with `/settings weekly_role`.',
+  'The daily points cap only applies to round points — boxes and event rewards are not capped.',
+  'Try to win 3 games in a row for the win streak event task.',
+  'Wordy Boxes are rare (3% drop rate) but give the best rewards.',
+  'Diamond Boxes give 3-turn boosts — great for long sessions.',
+  'Bronze Boxes are common (5%) and still give useful points.',
+  'Use `/inventory` to see all your boxes, boosts, and titles.',
+  'Titles are permanent — collect them all!',
+  'The Winter Champion title is exclusive to the Winter Holidays event.',
+  'Complete all 5 event stages for the final reward.',
+  'Event tasks are about wins, points, boxes, boosts, and streaks.',
+  'You can play even after reaching the daily points cap — event tasks still progress.',
+  'Check your cooldown with `/play` — the bot will tell you how long is left.',
+  'Cooldowns are per user, not per channel.',
+  'The main channel is where Cipher works. Ask an admin to set it with `/channel setup`.',
+  'Use `/leaderboard` to see the top 10 players of the week.',
+  'The weekly champion gets a Wordy Box and a special title.',
+  'Don\'t forget to open your boxes — they sit in your inventory until you use `/box open`.',
+  '2x boosts double the points from a winning round.',
+  '3 Hints boosts reveal 3 letters instead of 2.',
+  'Boosts are consumed when you start a round, even if you lose. Plan ahead.',
+  'Play daily to build your weekly points.',
+  'The daily points cap resets at midnight UTC.',
+  'Try different guess strategies — start with common letters like E, A, R, I, O.',
+  'Avoid repeating letters in your first guess.',
+  'Use the revealed letters to narrow down possibilities.',
+  'If you are stuck, look at the word length and common patterns.',
+  'Event stages get harder — save your boosts for later stages.',
+  'You can earn boxes from any win, not just first-guess wins.',
+  'The more you play, the more boxes you collect.',
+  'Titles show up in your `/inventory` — they are a badge of honor.',
+  'Check `/event` to see how many days are left in the current event.',
+  'Weekly leaderboard resets mean everyone has a fresh start every week.',
+  'Use `/settings view` as an admin to see the current server configuration.',
+  'Admins can set a cooldown between 0 and 3600 seconds.',
+  'Admins can set first-guess points between 1 and 100.',
+  'Admins can set later-guess points between 1 and 50.',
+  'Admins can set game timeout between 30 and 600 seconds.',
+  'You can ignore channels you don\'t want Cipher in.',
+  'If you find a bug, report it in the support server.',
+  'Join the support server for updates and help.',
+  'Good luck, and have fun cracking the cipher!'
+];
+
 const DEFAULT_SETTINGS = {
   cooldown: 300,
   pointsFirst: 50,
@@ -303,14 +356,16 @@ const DEFAULT_SETTINGS = {
 
 function loadData() {
   if (!fs.existsSync(DATA_FILE)) {
-    const initial = { guilds: {}, users: {}, weekly: { lastReset: null, leader: null } };
+    const initial = { guilds: {}, users: {}, weekly: { lastReset: null, leader: null }, dmEnabled: [] };
     fs.writeFileSync(DATA_FILE, JSON.stringify(initial, null, 2));
     return initial;
   }
   try {
-    return JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
+    const data = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
+    if (!Array.isArray(data.dmEnabled)) data.dmEnabled = [];
+    return data;
   } catch {
-    return { guilds: {}, users: {}, weekly: { lastReset: null, leader: null } };
+    return { guilds: {}, users: {}, weekly: { lastReset: null, leader: null }, dmEnabled: [] };
   }
 }
 
@@ -554,6 +609,7 @@ const client = new Client({
 client.once(Events.ClientReady, (c) => {
   console.log(`Cipher is online as ${c.user.tag}`);
   startWeeklyCron();
+  startDailyTipsCron();
   startEventCron();
 });
 
@@ -565,6 +621,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
     else if (interaction.commandName === 'inventory') await handleInventory(interaction);
     else if (interaction.commandName === 'box') await handleBox(interaction);
     else if (interaction.commandName === 'event') await handleEvent(interaction);
+    else if (interaction.commandName === 'notifyme') await handleNotifyMe(interaction);
     else if (interaction.commandName === 'settings') await handleSettings(interaction);
     else if (interaction.commandName === 'channel') await handleChannel(interaction);
     else if (interaction.commandName === 'bot') await handleBot(interaction);
@@ -918,6 +975,25 @@ async function handleEvent(interaction) {
   await interaction.reply({ embeds: [embed], flags: MessageFlags.Ephemeral });
 }
 
+async function handleNotifyMe(interaction) {
+  const state = interaction.options.getString('state');
+  const data = loadData();
+  const userId = interaction.user.id;
+
+  if (state === 'on') {
+    if (!data.dmEnabled.includes(userId)) data.dmEnabled.push(userId);
+    saveData(data);
+    return interaction.reply({
+      content: '✅ DM notifications enabled. You will receive daily tips and reminders.',
+      flags: MessageFlags.Ephemeral
+    });
+  }
+
+  data.dmEnabled = data.dmEnabled.filter(id => id !== userId);
+  saveData(data);
+  return interaction.reply({ content: '🔕 DM notifications disabled.', flags: MessageFlags.Ephemeral });
+}
+
 async function handleSettings(interaction) {
   if (!interaction.memberPermissions) {
     return interaction.reply({ content: 'This command can only be used in a server.', flags: MessageFlags.Ephemeral });
@@ -1084,6 +1160,36 @@ function startWeeklyCron() {
     for (const u of Object.values(data.users)) u.weeklyPoints = 0;
     data.weekly.lastReset = new Date().toISOString();
     saveData(data);
+  });
+}
+
+function startDailyTipsCron() {
+  cron.schedule('0 12 * * *', async () => {
+    try {
+      const data = loadData();
+      const enabledUsers = data.dmEnabled;
+      if (enabledUsers.length === 0) return;
+
+      for (const userId of enabledUsers) {
+        try {
+          const user = await client.users.fetch(userId);
+          const userData = data.users[userId];
+          if (!userData) continue;
+
+          const lastIndex = userData.lastTipIndex ?? -1;
+          const nextIndex = (lastIndex + 1) % DAILY_TIPS.length;
+          userData.lastTipIndex = nextIndex;
+
+          await user.send({ content: `💡 **Daily Cipher Tip:** ${DAILY_TIPS[nextIndex]}` });
+        } catch (err) {
+          console.warn(`Failed to send daily Cipher tip to user ${userId}:`, err);
+        }
+      }
+
+      saveData(data);
+    } catch (err) {
+      console.error('Failed to send daily Cipher tips:', err);
+    }
   });
 }
 

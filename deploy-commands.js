@@ -27,6 +27,11 @@ const commands = [
     .setName('event')
     .setDescription('View the current seasonal event and your progress'),
   new SlashCommandBuilder()
+    .setName('notifyme')
+    .setDescription('Toggle DM notifications from Cipher')
+    .addStringOption(opt => opt.setName('state').setDescription('on or off').setRequired(true)
+      .addChoices({ name: 'on', value: 'on' }, { name: 'off', value: 'off' })),
+  new SlashCommandBuilder()
     .setName('settings')
     .setDescription('View or update Cipher settings')
     .addSubcommand(sub => sub.setName('view').setDescription('View current settings'))
