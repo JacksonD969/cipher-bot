@@ -13,6 +13,9 @@ const commands = [
     .setName('inventory')
     .setDescription('View your Wordlur inventory, boosts, and titles'),
   new SlashCommandBuilder()
+    .setName('event')
+    .setDescription('View the current seasonal event and your progress'),
+  new SlashCommandBuilder()
     .setName('settings')
     .setDescription('View or update Wordlur settings')
     .addSubcommand(sub => sub.setName('view').setDescription('View current settings'))

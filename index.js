@@ -37,6 +37,34 @@ const BOX_REWARDS = {
   wordy: { points: [300, 800], boosts: ['2x', '3hints'], boostTurns: 5, title: 'Wordy Master' }
 };
 
+const EVENT_DURATION_DAYS = 20;
+
+const EVENT_TASKS = [
+  { id: 'win_5', stage: 1, desc: 'Win 5 games', type: 'wins', target: 5, reward: 50 },
+  { id: 'play_10', stage: 1, desc: 'Play 10 games', type: 'plays', target: 10, reward: 30 },
+  { id: 'collect_500', stage: 1, desc: 'Collect 500 points', type: 'points', target: 500, reward: 50 },
+  { id: 'first_guess_3', stage: 2, desc: 'Win 3 games on the first guess', type: 'firstGuessWins', target: 3, reward: 75 },
+  { id: 'open_3_boxes', stage: 2, desc: 'Open 3 boxes', type: 'boxesOpened', target: 3, reward: 75 },
+  { id: 'use_2x', stage: 2, desc: 'Use a 2x boost once', type: 'use2x', target: 1, reward: 50 },
+  { id: 'win_15', stage: 3, desc: 'Win 15 games', type: 'wins', target: 15, reward: 100 },
+  { id: 'collect_1500', stage: 3, desc: 'Collect 1500 points', type: 'points', target: 1500, reward: 100 },
+  { id: 'use_hints', stage: 3, desc: 'Use a 3-hints boost once', type: 'useHints', target: 1, reward: 75 },
+  { id: 'first_guess_8', stage: 4, desc: 'Win 8 games on the first guess', type: 'firstGuessWins', target: 8, reward: 150 },
+  { id: 'open_wordy', stage: 4, desc: 'Find a Wordy Box', type: 'wordyBoxes', target: 1, reward: 150 },
+  { id: 'win_streak_3', stage: 4, desc: 'Win 3 games in a row', type: 'winStreak', target: 3, reward: 120 },
+  { id: 'win_30', stage: 5, desc: 'Win 30 games', type: 'wins', target: 30, reward: 200 },
+  { id: 'collect_3000', stage: 5, desc: 'Collect 3000 points', type: 'points', target: 3000, reward: 200 },
+  { id: 'first_guess_15', stage: 5, desc: 'Win 15 games on the first guess', type: 'firstGuessWins', target: 15, reward: 250 }
+];
+
+const STAGE_REWARDS = {
+  1: { points: 100, box: 'bronze' },
+  2: { points: 150, box: 'bronze' },
+  3: { points: 200, box: 'diamond' },
+  4: { points: 300, box: 'diamond' },
+  5: { points: 500, box: 'wordy', title: 'Winter Champion' }
+};
+
 const WORDS = [
   'apple','brave','crane','drove','eagle','flame','grape','house','input','joker',
   'knife','lemon','music','night','ocean','piano','queen','radio','stone','tiger',
@@ -327,6 +355,8 @@ function getUser(data, userId) {
       lastPlayed: 0,
       dailyCount: 0,
       gamesPlayed: 0,
+      winStreak: 0,
+      bestWinStreak: 0,
       lastDailyReset: new Date().toISOString().slice(0, 10),
       inventory: {
         boxes: { bronze: 0, diamond: 0, wordy: 0 },
@@ -341,6 +371,18 @@ function getUser(data, userId) {
       boosts: { '2x': 0, '3hints': 0 },
       titles: []
     };
+  }
+  const user = data.users[userId];
+  user.winStreak = user.winStreak || 0;
+  user.bestWinStreak = user.bestWinStreak || 0;
+  if (!user.inventory.boxes) user.inventory.boxes = { bronze: 0, diamond: 0, wordy: 0 };
+  if (!user.inventory.boosts) user.inventory.boosts = { '2x': 0, '3hints': 0 };
+  if (!Array.isArray(user.inventory.titles)) user.inventory.titles = [];
+  for (const box of ['bronze', 'diamond', 'wordy']) {
+    if (user.inventory.boxes[box] === undefined) user.inventory.boxes[box] = 0;
+  }
+  for (const boost of ['2x', '3hints']) {
+    if (user.inventory.boosts[boost] === undefined) user.inventory.boosts[boost] = 0;
   }
   return data.users[userId];
 }
@@ -390,6 +432,97 @@ function openBox(user, boxType) {
   return { pts, boostType, boostTurns: reward.boostTurns, title };
 }
 
+function getActiveEvent(data) {
+  if (!data.events) data.events = {};
+  if (!data.events.winter_holidays) {
+    const now = new Date();
+    const end = new Date(now.getTime() + EVENT_DURATION_DAYS * 24 * 60 * 60 * 1000);
+    data.events.winter_holidays = {
+      name: 'Winter Holidays',
+      startDate: now.toISOString(),
+      endDate: end.toISOString(),
+      active: true
+    };
+  }
+
+  const event = data.events.winter_holidays;
+  if (event.active && new Date(event.endDate) < new Date()) {
+    event.active = false;
+  }
+  return event;
+}
+
+function getUserEventProgress(user, eventKey) {
+  if (!user.eventProgress) user.eventProgress = {};
+  if (!user.eventProgress[eventKey]) {
+    user.eventProgress[eventKey] = {
+      stage: 1,
+      tasks: {},
+      completedStages: [],
+      finalRewardClaimed: false
+    };
+  }
+
+  const progress = user.eventProgress[eventKey];
+  if (!progress.tasks) progress.tasks = {};
+  if (!Array.isArray(progress.completedStages)) progress.completedStages = [];
+  if (!progress.stage) progress.stage = 1;
+  for (const task of EVENT_TASKS) {
+    if (!progress.tasks[task.id]) {
+      progress.tasks[task.id] = { progress: 0, completed: false };
+    }
+  }
+  return progress;
+}
+
+function updateEventProgress(user, eventKey, updates) {
+  const progress = getUserEventProgress(user, eventKey);
+  if (progress.finalRewardClaimed) return [];
+
+  const completedNow = [];
+  for (const task of EVENT_TASKS) {
+    const taskProgress = progress.tasks[task.id];
+    if (taskProgress.completed || task.stage !== progress.stage) continue;
+
+    if (updates[task.type] !== undefined) {
+      if (task.type === 'winStreak') {
+        taskProgress.progress = Math.max(taskProgress.progress, updates[task.type]);
+      } else {
+        taskProgress.progress += updates[task.type];
+      }
+      if (taskProgress.progress >= task.target) {
+        taskProgress.completed = true;
+        completedNow.push(task);
+      }
+    }
+  }
+
+  const stageTasks = EVENT_TASKS.filter(task => task.stage === progress.stage);
+  const allDone = stageTasks.every(task => progress.tasks[task.id].completed);
+  if (allDone && !progress.completedStages.includes(progress.stage)) {
+    const completedStage = progress.stage;
+    progress.completedStages.push(completedStage);
+    const reward = STAGE_REWARDS[completedStage];
+    if (reward) {
+      user.totalPoints += reward.points;
+      user.weeklyPoints += reward.points;
+      if (reward.box) {
+        user.inventory.boxes[reward.box] = (user.inventory.boxes[reward.box] || 0) + 1;
+      }
+      if (reward.title && !user.inventory.titles.includes(reward.title)) {
+        user.inventory.titles.push(reward.title);
+      }
+    }
+    if (completedStage < 5) {
+      progress.stage += 1;
+    } else {
+      progress.finalRewardClaimed = true;
+    }
+  }
+
+  return completedNow;
+}
+
 function maskWord(word, hintCount = 2) {
   const letters = word.split('');
   const visibleIndices = new Set();
@@ -418,6 +551,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
     if (interaction.commandName === 'play') await handlePlay(interaction);
     else if (interaction.commandName === 'leaderboard') await handleLeaderboard(interaction);
     else if (interaction.commandName === 'inventory') await handleInventory(interaction);
+    else if (interaction.commandName === 'event') await handleEvent(interaction);
     else if (interaction.commandName === 'settings') await handleSettings(interaction);
     else if (interaction.commandName === 'channel') await handleChannel(interaction);
     else if (interaction.commandName === 'bot') await handleBot(interaction);
@@ -439,7 +573,6 @@ async function handlePlay(interaction) {
   const guildId = interaction.guildId;
   const channelId = interaction.channelId;
   const guild = getGuildSettings(data, guildId);
-  const isTesting = testingChannels.has(channelId);
 
   if (!guild.mainChannel) {
     return interaction.reply({
@@ -474,6 +607,13 @@ async function handlePlay(interaction) {
     useHints = 3;
     user.inventory.boosts['3hints'] -= 1;
   }
+  const activeBoosts = [
+    use2x ? '2x points' : null,
+    useHints === 3 ? '3 hints' : null
+  ].filter(Boolean);
+  const boostNotice = activeBoosts.length
+    ? `\n\n⚡ Boosts used for this game (consumed at start): ${activeBoosts.join(' and ')}.`
+    : '';
   resetDailyIfNeeded(user);
 
   const now = Date.now();
@@ -494,6 +634,27 @@ async function handlePlay(interaction) {
     });
   }
 
+  const event = getActiveEvent(data);
+  const isTestingAtStart = testingChannels.has(channelId);
+  let eventStartMsg = '';
+  if (event.active && !isTestingAtStart) {
+    const progress = getUserEventProgress(user, 'winter_holidays');
+    const previousStage = progress.stage;
+    const stageWasCompleted = progress.completedStages.includes(previousStage);
+    const eventStartUpdates = { plays: 1 };
+    if (use2x) eventStartUpdates.use2x = 1;
+    if (useHints === 3) eventStartUpdates.useHints = 1;
+    const completedTasks = updateEventProgress(user, 'winter_holidays', eventStartUpdates);
+    if (completedTasks.length > 0) {
+      eventStartMsg = `\n\n🎄 Event tasks completed: ${completedTasks.map(task => task.desc).join(', ')}.`;
+    }
+    if (!stageWasCompleted && progress.completedStages.includes(previousStage)) {
+      const reward = STAGE_REWARDS[previousStage];
+      const stageReward = `${reward.points} points${reward.box ? ` and a ${reward.box.charAt(0).toUpperCase() + reward.box.slice(1)} Box` : ''}${reward.title ? ` and the ${reward.title} title` : ''}`;
+      eventStartMsg += `\n🏆 Stage ${previousStage} complete! Reward: ${stageReward}.`;
+    }
+  }
+
   const word = pickWord();
   const masked = maskWord(word, useHints);
   activeGames.set(channelId, { word, attempts: 0, userId: interaction.user.id });
@@ -504,7 +665,7 @@ async function handlePlay(interaction) {
 
   const embed = new EmbedBuilder()
     .setTitle(`${EMOJIS.play} Wordlur`)
-    .setDescription(`Guess the word: **${masked}**\n\nType your guess in this channel.`)
+    .setDescription(`Guess the word: **${masked}**\n\nType your guess in this channel.${boostNotice}${eventStartMsg}`)
     .setColor(0x5865F2)
     .setFooter({ text: `First guess = ${guild.settings.pointsFirst} pts | Later = ${guild.settings.pointsLater} pts` });
 
@@ -522,32 +683,63 @@ async function handlePlay(interaction) {
     if (guess === word) {
       collector.stop('correct');
       activeGames.delete(channelId);
+      const isTestingNow = testingChannels.has(channelId);
       const d = loadData();
       const u = getUser(d, interaction.user.id);
+      const event = getActiveEvent(d);
       resetDailyIfNeeded(u);
       const pts = game.attempts === 1 ? guild.settings.pointsFirst : guild.settings.pointsLater;
       let finalPts = pts;
       if (use2x) finalPts *= 2;
 
-      if (!isTesting) {
+      if (!isTestingNow) {
         u.totalPoints += finalPts;
         u.weeklyPoints += finalPts;
+        u.winStreak += 1;
+        if (u.winStreak > u.bestWinStreak) u.bestWinStreak = u.winStreak;
       }
-      saveData(d);
 
       let boxMsg = '';
-      if (!isTesting) {
-        const dropped = rollBox();
+      let dropped = null;
+      if (!isTestingNow) {
+        dropped = rollBox();
         if (dropped) {
           const reward = openBox(u, dropped);
-          saveData(d);
           boxMsg = `\n\n📦 You found a **${dropped.charAt(0).toUpperCase() + dropped.slice(1)} Box**! +${reward.pts} points, ${reward.boostType} x${reward.boostTurns}${reward.title ? `, new title: **${reward.title}**` : ''}`;
         }
       }
 
+      let eventMsg = '';
+      if (!isTestingNow && event.active) {
+        const progress = getUserEventProgress(u, 'winter_holidays');
+        const previousStage = progress.stage;
+        const stageWasCompleted = progress.completedStages.includes(previousStage);
+        const eventUpdates = {
+          wins: 1,
+          points: finalPts,
+          firstGuessWins: game.attempts === 1 ? 1 : 0,
+          winStreak: u.winStreak
+        };
+        if (dropped) {
+          eventUpdates.boxesOpened = 1;
+          if (dropped === 'wordy') eventUpdates.wordyBoxes = 1;
+        }
+
+        const completedTasks = updateEventProgress(u, 'winter_holidays', eventUpdates);
+        if (completedTasks.length > 0) {
+          eventMsg = `\n\n🎄 Event tasks completed: ${completedTasks.map(task => task.desc).join(', ')}.`;
+        }
+        if (!stageWasCompleted && progress.completedStages.includes(previousStage)) {
+          const reward = STAGE_REWARDS[previousStage];
+          const stageReward = `${reward.points} points${reward.box ? ` and a ${reward.box.charAt(0).toUpperCase() + reward.box.slice(1)} Box` : ''}${reward.title ? ` and the ${reward.title} title` : ''}`;
+          eventMsg += `\n🏆 Stage ${previousStage} complete! Reward: ${stageReward}.`;
+        }
+      }
+      saveData(d);
+
       const winEmbed = new EmbedBuilder()
         .setTitle(`${EMOJIS.win} Correct!`)
-        .setDescription(`The word was **${word}**.\n${isTesting ? '🧪 Testing mode — no points saved.' : `You earned **${finalPts}** points.${use2x ? ' (2x boost applied)' : ''}`}${boxMsg}`)
+        .setDescription(`The word was **${word}**.\n${isTestingNow ? '🧪 Testing mode — no points saved.' : `You earned **${finalPts}** points.${use2x ? ' (2x boost applied)' : ''}`}${boxMsg}${eventMsg}`)
         .setColor(0x57F287);
       await msg.reply({ embeds: [winEmbed] });
     } else {
@@ -558,6 +750,12 @@ async function handlePlay(interaction) {
   collector.on('end', (collected, reason) => {
     if (reason === 'time') {
       activeGames.delete(channelId);
+      if (!testingChannels.has(channelId)) {
+        const data = loadData();
+        const user = getUser(data, interaction.user.id);
+        user.winStreak = 0;
+        saveData(data);
+      }
       interaction.followUp(`Time is up. The word was **${word}**.`);
     }
   });
@@ -602,6 +800,52 @@ async function handleInventory(interaction) {
     )
     .setColor(0x5865F2);
 
+  await interaction.reply({ embeds: [embed], flags: MessageFlags.Ephemeral });
+}
+
+async function handleEvent(interaction) {
+  const data = loadData();
+  const event = getActiveEvent(data);
+
+  if (!event.active) {
+    saveData(data);
+    return interaction.reply({
+      content: 'No active event right now. Check back soon!',
+      flags: MessageFlags.Ephemeral
+    });
+  }
+
+  const user = getUser(data, interaction.user.id);
+  const progress = getUserEventProgress(user, 'winter_holidays');
+  const now = new Date();
+  const end = new Date(event.endDate);
+  const diffMs = end - now;
+  const days = Math.floor(diffMs / (1000 * 60 * 60 * 24));
+  const hours = Math.floor((diffMs % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
+  const stageTasks = EVENT_TASKS.filter(task => task.stage === progress.stage);
+  const taskLines = stageTasks.map(task => {
+    const taskProgress = progress.tasks[task.id];
+    const mark = taskProgress.completed ? '✅' : '⬜';
+    return `${mark} ${task.desc} (${taskProgress.progress}/${task.target})`;
+  });
+  const stageReward = STAGE_REWARDS[progress.stage];
+
+  const embed = new EmbedBuilder()
+    .setTitle(`🎄 ${event.name}`)
+    .setDescription(`⏳ Ends in **${days}d ${hours}h**\n\n📍 **Stage ${progress.stage} / 5**\n\n📋 **Tasks:**\n${taskLines.join('\n')}`)
+    .addFields({
+      name: '🎁 Stage Reward',
+      value: `${stageReward.points} points + ${stageReward.box.charAt(0).toUpperCase() + stageReward.box.slice(1)} Box${stageReward.title ? ` + **${stageReward.title}** title` : ''}`,
+      inline: false
+    })
+    .setColor(0x6c7bff)
+    .setFooter({ text: 'Complete all 5 stages for the final reward!' });
+
+  if (progress.finalRewardClaimed) {
+    embed.setDescription(`🏆 **Event Completed!**\n\nYou have finished all 5 stages of ${event.name}. Congratulations!`);
+  }
+
+  saveData(data);
   await interaction.reply({ embeds: [embed], flags: MessageFlags.Ephemeral });
 }
 
