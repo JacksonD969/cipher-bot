@@ -36,6 +36,7 @@ const BOX_REWARDS = {
   diamond: { points: [200, 500], boosts: ['2x', '3hints'], boostTurns: 3 },
   wordy: { points: [300, 800], boosts: ['2x', '3hints'], boostTurns: 5, title: 'Wordy Master' }
 };
+const BOX_EMOJIS = { bronze: '🥉', diamond: '💎', wordy: '📖' };
 
 const EVENT_DURATION_DAYS = 20;
 
@@ -561,6 +562,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
     if (interaction.commandName === 'play') await handlePlay(interaction);
     else if (interaction.commandName === 'leaderboard') await handleLeaderboard(interaction);
     else if (interaction.commandName === 'inventory') await handleInventory(interaction);
+    else if (interaction.commandName === 'box') await handleBox(interaction);
     else if (interaction.commandName === 'event') await handleEvent(interaction);
     else if (interaction.commandName === 'settings') await handleSettings(interaction);
     else if (interaction.commandName === 'channel') await handleChannel(interaction);
@@ -710,12 +712,11 @@ async function handlePlay(interaction) {
       }
 
       let boxMsg = '';
-      let dropped = null;
       if (!isTestingNow) {
-        dropped = rollBox();
+        const dropped = rollBox();
         if (dropped) {
-          const reward = openBox(u, dropped);
-          boxMsg = `\n\n📦 You found a **${dropped.charAt(0).toUpperCase() + dropped.slice(1)} Box**! +${reward.pts} points, ${reward.boostType} x${reward.boostTurns}${reward.title ? `, new title: **${reward.title}**` : ''}`;
+          u.inventory.boxes[dropped] = (u.inventory.boxes[dropped] || 0) + 1;
+          boxMsg = `\n\n${BOX_EMOJIS[dropped]} You found a **${dropped.charAt(0).toUpperCase() + dropped.slice(1)} Box**! Open it with \`/box open\`.`;
         }
       }
 
@@ -730,10 +731,6 @@ async function handlePlay(interaction) {
           firstGuessWins: game.attempts === 1 ? 1 : 0,
           winStreak: u.winStreak
         };
-        if (dropped) {
-          eventUpdates.boxesOpened = 1;
-          if (dropped === 'wordy') eventUpdates.wordyBoxes = 1;
-        }
 
         const completedTasks = updateEventProgress(u, event.progressKey, eventUpdates, event);
         if (completedTasks.length > 0) {
@@ -804,13 +801,64 @@ async function handleInventory(interaction) {
       { name: 'Total Points', value: `${user.totalPoints}`, inline: true },
       { name: 'Weekly Points', value: `${user.weeklyPoints}`, inline: true },
       { name: 'Games Played', value: `${user.gamesPlayed || 0}`, inline: true },
-      { name: '📦 Boxes', value: `Bronze: ${inv.boxes.bronze}\nDiamond: ${inv.boxes.diamond}\nWordy: ${inv.boxes.wordy}`, inline: true },
+      { name: '📦 Boxes', value: `Bronze: ${inv.boxes.bronze}\nDiamond: ${inv.boxes.diamond}\nWordy: ${inv.boxes.wordy}\n\nUse \`/box open\` to open one.`, inline: true },
       { name: '⚡ Boosts', value: `2x: ${inv.boosts['2x']} turns\n3 Hints: ${inv.boosts['3hints']} turns`, inline: true },
       { name: '🏅 Titles', value: inv.titles.length > 0 ? inv.titles.join('\n') : 'None', inline: true }
     )
     .setColor(0x5865F2);
 
   await interaction.reply({ embeds: [embed], flags: MessageFlags.Ephemeral });
+}
+
+async function handleBox(interaction) {
+  if (!interaction.memberPermissions) {
+    return interaction.reply({ content: 'This command can only be used in a server.', flags: MessageFlags.Ephemeral });
+  }
+
+  const data = loadData();
+  const user = getUser(data, interaction.user.id);
+  const type = interaction.options.getString('type');
+  if (!Object.prototype.hasOwnProperty.call(BOX_REWARDS, type)) {
+    return interaction.reply({ content: 'Unknown box type.', flags: MessageFlags.Ephemeral });
+  }
+
+  if ((user.inventory.boxes[type] || 0) <= 0) {
+    return interaction.reply({
+      content: `You don't have any **${type}** boxes.`,
+      flags: MessageFlags.Ephemeral
+    });
+  }
+
+  user.inventory.boxes[type] -= 1;
+  const reward = openBox(user, type);
+  let eventMsg = '';
+  if (data.events && data.events.winter_holidays) {
+    const event = getActiveEvent(data);
+    if (event.active) {
+      const progress = getUserEventProgress(user, event.progressKey);
+      const previousStage = progress.stage;
+      const stageWasCompleted = progress.completedStages.includes(previousStage);
+      const updates = { boxesOpened: 1 };
+      if (type === 'wordy') updates.wordyBoxes = 1;
+      const completedTasks = updateEventProgress(user, event.progressKey, updates, event);
+      if (completedTasks.length > 0) {
+        eventMsg = `\n\n🎄 Event tasks completed: ${completedTasks.map(task => task.desc).join(', ')}.`;
+      }
+      if (!stageWasCompleted && progress.completedStages.includes(previousStage)) {
+        const stageReward = STAGE_REWARDS[previousStage];
+        const rewardText = `${stageReward.points} points${stageReward.box ? ` and a ${stageReward.box.charAt(0).toUpperCase() + stageReward.box.slice(1)} Box` : ''}${stageReward.title ? ` and the ${stageReward.title} title` : ''}`;
+        eventMsg += `\n🏆 Stage ${previousStage} complete! Reward: ${rewardText}.`;
+      }
+    }
+  }
+  saveData(data);
+
+  const embed = new EmbedBuilder()
+    .setTitle(`${BOX_EMOJIS[type]} ${type.charAt(0).toUpperCase() + type.slice(1)} Box Opened!`)
+    .setDescription(`You received:\n\n**+${reward.pts} points**\n**${reward.boostType}** x${reward.boostTurns} turns${reward.title ? `\nNew title: **${reward.title}**` : ''}${eventMsg}`)
+    .setColor(type === 'bronze' ? 0xcd7f32 : type === 'diamond' ? 0x38bdf8 : 0x8b5cf6);
+
+  return interaction.reply({ embeds: [embed] });
 }
 
 async function handleEvent(interaction) {

@@ -13,6 +13,17 @@ const commands = [
     .setName('inventory')
     .setDescription('View your Wordlur inventory, boosts, and titles'),
   new SlashCommandBuilder()
+    .setName('box')
+    .setDescription('Manage and open your boxes')
+    .addSubcommand(sub =>
+      sub.setName('open').setDescription('Open a box from your inventory')
+        .addStringOption(opt => opt.setName('type').setDescription('Box type').setRequired(true)
+          .addChoices(
+            { name: 'Bronze', value: 'bronze' },
+            { name: 'Diamond', value: 'diamond' },
+            { name: 'Wordy', value: 'wordy' }
+          ))),
+  new SlashCommandBuilder()
     .setName('event')
     .setDescription('View the current seasonal event and your progress'),
   new SlashCommandBuilder()
