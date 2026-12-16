@@ -432,20 +432,27 @@ function openBox(user, boxType) {
   return { pts, boostType, boostTurns: reward.boostTurns, title };
 }
 
+function createWinterEvent(progressKey = 'winter_holidays') {
+  const now = new Date();
+  const end = new Date(now.getTime() + EVENT_DURATION_DAYS * 24 * 60 * 60 * 1000);
+  return {
+    name: 'Winter Holidays',
+    startDate: now.toISOString(),
+    endDate: end.toISOString(),
+    active: true,
+    endAnnounced: false,
+    progressKey
+  };
+}
+
 function getActiveEvent(data) {
   if (!data.events) data.events = {};
   if (!data.events.winter_holidays) {
-    const now = new Date();
-    const end = new Date(now.getTime() + EVENT_DURATION_DAYS * 24 * 60 * 60 * 1000);
-    data.events.winter_holidays = {
-      name: 'Winter Holidays',
-      startDate: now.toISOString(),
-      endDate: end.toISOString(),
-      active: true
-    };
+    data.events.winter_holidays = createWinterEvent();
   }
 
   const event = data.events.winter_holidays;
+  if (!event.progressKey) event.progressKey = 'winter_holidays';
   if (event.active && new Date(event.endDate) < new Date()) {
     event.active = false;
   }
@@ -475,7 +482,9 @@ function getUserEventProgress(user, eventKey) {
   return progress;
 }
 
-function updateEventProgress(user, eventKey, updates) {
+function updateEventProgress(user, eventKey, updates, event) {
+  if (!event.active) return [];
+
   const progress = getUserEventProgress(user, eventKey);
   if (progress.finalRewardClaimed) return [];
 
@@ -543,6 +552,7 @@ const client = new Client({
 client.once(Events.ClientReady, (c) => {
   console.log(`Wordlur is online as ${c.user.tag}`);
   startWeeklyCron();
+  startEventCron();
 });
 
 client.on(Events.InteractionCreate, async (interaction) => {
@@ -638,13 +648,13 @@ async function handlePlay(interaction) {
   const isTestingAtStart = testingChannels.has(channelId);
   let eventStartMsg = '';
   if (event.active && !isTestingAtStart) {
-    const progress = getUserEventProgress(user, 'winter_holidays');
+    const progress = getUserEventProgress(user, event.progressKey);
     const previousStage = progress.stage;
     const stageWasCompleted = progress.completedStages.includes(previousStage);
     const eventStartUpdates = { plays: 1 };
     if (use2x) eventStartUpdates.use2x = 1;
     if (useHints === 3) eventStartUpdates.useHints = 1;
-    const completedTasks = updateEventProgress(user, 'winter_holidays', eventStartUpdates);
+    const completedTasks = updateEventProgress(user, event.progressKey, eventStartUpdates, event);
     if (completedTasks.length > 0) {
       eventStartMsg = `\n\n🎄 Event tasks completed: ${completedTasks.map(task => task.desc).join(', ')}.`;
     }
@@ -711,7 +721,7 @@ async function handlePlay(interaction) {
 
       let eventMsg = '';
       if (!isTestingNow && event.active) {
-        const progress = getUserEventProgress(u, 'winter_holidays');
+        const progress = getUserEventProgress(u, event.progressKey);
         const previousStage = progress.stage;
         const stageWasCompleted = progress.completedStages.includes(previousStage);
         const eventUpdates = {
@@ -725,7 +735,7 @@ async function handlePlay(interaction) {
           if (dropped === 'wordy') eventUpdates.wordyBoxes = 1;
         }
 
-        const completedTasks = updateEventProgress(u, 'winter_holidays', eventUpdates);
+        const completedTasks = updateEventProgress(u, event.progressKey, eventUpdates, event);
         if (completedTasks.length > 0) {
           eventMsg = `\n\n🎄 Event tasks completed: ${completedTasks.map(task => task.desc).join(', ')}.`;
         }
@@ -816,7 +826,7 @@ async function handleEvent(interaction) {
   }
 
   const user = getUser(data, interaction.user.id);
-  const progress = getUserEventProgress(user, 'winter_holidays');
+  const progress = getUserEventProgress(user, event.progressKey);
   const now = new Date();
   const end = new Date(event.endDate);
   const diffMs = end - now;
@@ -1026,6 +1036,44 @@ function startWeeklyCron() {
   });
 }
 
+function startEventCron() {
+  cron.schedule('0 * * * *', async () => {
+    try {
+      const data = loadData();
+      const event = data.events && data.events.winter_holidays;
+      if (!event || event.endAnnounced || new Date(event.endDate) >= new Date()) return;
+
+      event.active = false;
+      event.endAnnounced = true;
+      saveData(data);
+
+      const channelIds = [...new Set(
+        Object.values(data.guilds || {})
+          .map(guild => guild.mainChannel)
+          .filter(Boolean)
+      )];
+      if (channelIds.length === 0) {
+        console.warn('Winter event ended, but no main channels are configured for the announcement.');
+      }
+
+      for (const channelId of channelIds) {
+        try {
+          const channel = await client.channels.fetch(channelId);
+          if (!channel || !channel.isTextBased()) {
+            console.warn(`Cannot announce the end of the winter event in channel ${channelId}.`);
+            continue;
+          }
+          await channel.send(`🎄 **${event.name} has ended!** Thanks for taking part in the event.`);
+        } catch (error) {
+          console.error(`Failed to announce the end of the winter event in channel ${channelId}:`, error);
+        }
+      }
+    } catch (error) {
+      console.error('Failed to check whether the winter event has ended:', error);
+    }
+  });
+}
+
 async function handleBot(interaction) {
   if (!isBotDev(interaction.user.id)) {
     return interaction.reply({ content: 'You do not have permission to use this command.', flags: MessageFlags.Ephemeral });
@@ -1061,6 +1109,17 @@ async function handleBot(interaction) {
       )
       .setColor(0x5865F2);
     return interaction.editReply({ embeds: [embed] });
+  }
+
+  if (sub === 'event_reset') {
+    if (!interaction.options.getBoolean('confirm')) {
+      return interaction.editReply({ content: 'Event reset cancelled. Set confirm to true to start a new event cycle.' });
+    }
+    const data = loadData();
+    if (!data.events) data.events = {};
+    data.events.winter_holidays = createWinterEvent(`winter_holidays_${Date.now()}`);
+    saveData(data);
+    return interaction.editReply({ content: 'A new Winter Holidays event cycle has started. Previous player progress is preserved.' });
   }
 
   if (sub === 'testing') {

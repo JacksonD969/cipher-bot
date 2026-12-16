@@ -46,6 +46,9 @@ const commands = [
     .addSubcommand(sub =>
       sub.setName('stats').setDescription('View bot statistics'))
     .addSubcommand(sub =>
+      sub.setName('event_reset').setDescription('Start a new Winter Holidays event cycle')
+        .addBooleanOption(opt => opt.setName('confirm').setDescription('Confirm starting a new event cycle').setRequired(true)))
+    .addSubcommand(sub =>
       sub.setName('testing').setDescription('Toggle testing mode for a channel')
         .addChannelOption(opt => opt.setName('channel').setDescription('Channel to toggle').setRequired(true))
         .addStringOption(opt => opt.setName('mode').setDescription('enable or disable').setRequired(true)
