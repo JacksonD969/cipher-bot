@@ -443,6 +443,15 @@ function getUser(data, userId) {
   return data.users[userId];
 }
 
+function getGuildPoints(data, userId, guildId) {
+  const user = getUser(data, userId);
+  if (!user.guildPoints) user.guildPoints = {};
+  if (!user.guildPoints[guildId]) {
+    user.guildPoints[guildId] = { weekly: 0, total: 0 };
+  }
+  return user.guildPoints[guildId];
+}
+
 function resetDailyIfNeeded(user) {
   const today = new Date().toISOString().slice(0, 10);
   if (user.lastDailyReset !== today) {
@@ -779,7 +788,9 @@ async function handlePlay(interaction) {
 
       if (!isTestingNow) {
         u.totalPoints += cappedPts;
-        u.weeklyPoints += cappedPts;
+        const gp = getGuildPoints(d, interaction.user.id, guildId);
+        gp.weekly += cappedPts;
+        gp.total += cappedPts;
         u.dailyPoints = (u.dailyPoints || 0) + cappedPts;
         u.winStreak += 1;
         if (u.winStreak > u.bestWinStreak) u.bestWinStreak = u.winStreak;
@@ -844,14 +855,29 @@ async function handlePlay(interaction) {
 
 async function handleLeaderboard(interaction) {
   const data = loadData();
+  const guildId = interaction.guildId;
+
+  let memberIds;
+  try {
+    const guild = await client.guilds.fetch(guildId);
+    const members = await guild.members.fetch();
+    memberIds = new Set(members.map(member => member.id));
+  } catch {
+    memberIds = new Set();
+  }
+
   const sorted = Object.entries(data.users)
-    .map(([id, u]) => [id, u.weeklyPoints || 0])
+    .filter(([id]) => memberIds.has(id))
+    .map(([id, user]) => [id, user.guildPoints?.[guildId]?.weekly || 0])
     .filter(([, pts]) => pts > 0)
     .sort((a, b) => b[1] - a[1])
     .slice(0, 10);
 
   if (sorted.length === 0) {
-    return interaction.reply({ content: 'No scores yet this week.', flags: MessageFlags.Ephemeral });
+    return interaction.reply({
+      content: 'No scores yet this week in this server.',
+      flags: MessageFlags.Ephemeral
+    });
   }
 
   const lines = sorted.map(([id, pts], i) => `${i + 1}. <@${id}> — **${pts}** points`);
@@ -859,7 +885,7 @@ async function handleLeaderboard(interaction) {
     .setTitle(`${EMOJIS.leaderboard} Cipher Weekly Leaderboard`)
     .setDescription(lines.join('\n'))
     .setColor(0xFEE75C)
-    .setFooter({ text: 'Resets every Sunday at 00:00 UTC' });
+    .setFooter({ text: `${interaction.guild.name} · Resets every Sunday at 00:00 UTC` });
 
   await interaction.reply({ embeds: [embed] });
 }
@@ -868,12 +894,14 @@ async function handleInventory(interaction) {
   const data = loadData();
   const user = getUser(data, interaction.user.id);
   const inv = user.inventory;
+  const gp = user.guildPoints?.[interaction.guildId] || { weekly: 0, total: 0 };
 
   const embed = new EmbedBuilder()
     .setTitle('Your Cipher Inventory')
     .addFields(
       { name: 'Total Points', value: `${user.totalPoints}`, inline: true },
-      { name: 'Weekly Points', value: `${user.weeklyPoints}`, inline: true },
+      { name: 'Server Points', value: `${gp.total}`, inline: true },
+      { name: 'Weekly Points', value: `${gp.weekly}`, inline: true },
       { name: 'Daily Points', value: `${user.dailyPoints || 0} / ${DAILY_POINTS_CAP}`, inline: true },
       { name: 'Games Played', value: `${user.gamesPlayed || 0}`, inline: true },
       { name: '📦 Boxes', value: `Bronze: ${inv.boxes.bronze}\nDiamond: ${inv.boxes.diamond}\nWordy: ${inv.boxes.wordy}\n\nUse \`/box open\` to open one.`, inline: true },
@@ -1119,52 +1147,54 @@ async function handleChannel(interaction) {
 function startWeeklyCron() {
   cron.schedule('0 0 * * 0', async () => {
     const data = loadData();
-    if (data.weekly.leader) {
+    for (const [guildId, guild] of client.guilds.cache) {
       try {
-        for (const [guildId, guild] of Object.entries(data.guilds)) {
-          if (!guild.settings.weeklyRole) continue;
-          const g = await client.guilds.fetch(guildId).catch(() => null);
-          if (!g) continue;
-          const role = await g.roles.fetch(guild.settings.weeklyRole).catch(() => null);
-          if (!role) continue;
-          const oldMember = await g.members.fetch(data.weekly.leader).catch(() => null);
-          if (oldMember) await oldMember.roles.remove(role).catch(() => {});
+        const members = guild.members.cache.size > 0
+          ? guild.members.cache
+          : await guild.members.fetch();
+        const memberIds = new Set(members.map(member => member.id));
+
+        const sorted = Object.entries(data.users)
+          .filter(([id]) => memberIds.has(id))
+          .map(([id, user]) => [id, user.guildPoints?.[guildId]?.weekly || 0])
+          .filter(([, pts]) => pts > 0)
+          .sort((a, b) => b[1] - a[1]);
+
+        if (sorted.length === 0) continue;
+
+        const [winnerId, winnerPoints] = sorted[0];
+        const winner = getUser(data, winnerId);
+        winner.totalPoints += 100;
+        winner.inventory.boxes.wordy = (winner.inventory.boxes.wordy || 0) + 1;
+        if (!winner.inventory.titles.includes('Weekly Champion')) {
+          winner.inventory.titles.push('Weekly Champion');
         }
-      } catch (e) { console.error(e); }
-    }
 
-    const sorted = Object.entries(data.users)
-      .map(([id, u]) => [id, u.weeklyPoints || 0])
-      .filter(([, pts]) => pts > 0)
-      .sort((a, b) => b[1] - a[1]);
-
-    if (sorted.length > 0) {
-      const [winnerId] = sorted[0];
-      data.weekly.leader = winnerId;
-      const winner = getUser(data, winnerId);
-      winner.totalPoints += 100;
-      winner.inventory.boxes.wordy = (winner.inventory.boxes.wordy || 0) + 1;
-      if (!winner.inventory.titles.includes('Weekly Champion')) {
-        winner.inventory.titles.push('Weekly Champion');
-      }
-      winner.weeklyPoints = 0;
-
-      for (const [guildId, guild] of Object.entries(data.guilds)) {
-        if (!guild.settings.weeklyRole) continue;
-        const g = await client.guilds.fetch(guildId).catch(() => null);
-        if (!g) continue;
-        const role = await g.roles.fetch(guild.settings.weeklyRole).catch(() => null);
-        if (!role) continue;
-        const member = await g.members.fetch(winnerId).catch(() => null);
-        if (member) await member.roles.add(role).catch(() => {});
-        if (guild.mainChannel) {
-          const ch = await g.channels.fetch(guild.mainChannel).catch(() => null);
-          if (ch) ch.send(`🏆 Weekly winner: <@${winnerId}> with **${sorted[0][1]}** points! They received a **Wordy Box** and the **Weekly Champion** title.`);
+        const guildSettings = data.guilds[guildId]?.settings;
+        if (guildSettings?.weeklyRole) {
+          const role = await guild.roles.fetch(guildSettings.weeklyRole).catch(() => null);
+          const member = await guild.members.fetch(winnerId).catch(() => null);
+          if (role && member) await member.roles.add(role).catch(() => {});
         }
+
+        if (data.guilds[guildId]?.mainChannel) {
+          const channel = await guild.channels.fetch(data.guilds[guildId].mainChannel).catch(() => null);
+          if (channel) {
+            channel.send(`🏆 Weekly winner in **${guild.name}**: <@${winnerId}> with **${winnerPoints}** points! They received a **Wordy Box** and the **Weekly Champion** title.`);
+          }
+        }
+      } catch (e) {
+        console.error(`Weekly cron failed for guild ${guildId}:`, e);
       }
     }
 
-    for (const u of Object.values(data.users)) u.weeklyPoints = 0;
+    for (const user of Object.values(data.users)) {
+      if (user.guildPoints) {
+        for (const guildPoints of Object.values(user.guildPoints)) {
+          guildPoints.weekly = 0;
+        }
+      }
+    }
     data.weekly.lastReset = new Date().toISOString();
     saveData(data);
   });
