@@ -429,6 +429,7 @@ function getUser(data, userId) {
     };
   }
   const user = data.users[userId];
+  if (user.weeklyPoints === undefined) user.weeklyPoints = 0;
   if (user.dailyPoints === undefined) user.dailyPoints = 0;
   user.winStreak = user.winStreak || 0;
   user.bestWinStreak = user.bestWinStreak || 0;
@@ -444,13 +445,16 @@ function getUser(data, userId) {
   return data.users[userId];
 }
 
-function getGuildPoints(data, userId, guildId) {
-  const user = getUser(data, userId);
+function getUserGuildPoints(user, guildId) {
   if (!user.guildPoints) user.guildPoints = {};
   if (!user.guildPoints[guildId]) {
     user.guildPoints[guildId] = { weekly: 0, total: 0 };
   }
   return user.guildPoints[guildId];
+}
+
+function getGuildPoints(data, userId, guildId) {
+  return getUserGuildPoints(getUser(data, userId), guildId);
 }
 
 function resetDailyIfNeeded(user) {
@@ -481,11 +485,16 @@ function rollBox() {
   return null;
 }
 
-function openBox(user, boxType) {
+function openBox(user, boxType, guildId) {
   const reward = BOX_REWARDS[boxType];
   const pts = Math.floor(Math.random() * (reward.points[1] - reward.points[0] + 1)) + reward.points[0];
   user.totalPoints += pts;
   user.weeklyPoints += pts;
+  if (guildId) {
+    const guildPoints = getUserGuildPoints(user, guildId);
+    guildPoints.weekly += pts;
+    guildPoints.total += pts;
+  }
 
   const boostType = reward.boosts[Math.floor(Math.random() * reward.boosts.length)];
   user.inventory.boosts[boostType] = (user.inventory.boosts[boostType] || 0) + reward.boostTurns;
@@ -549,7 +558,7 @@ function getUserEventProgress(user, eventKey) {
   return progress;
 }
 
-function updateEventProgress(user, eventKey, updates, event) {
+function updateEventProgress(user, eventKey, updates, guildId, event) {
   if (!event.active) return [];
 
   const progress = getUserEventProgress(user, eventKey);
@@ -582,6 +591,11 @@ function updateEventProgress(user, eventKey, updates, event) {
     if (reward) {
       user.totalPoints += reward.points;
       user.weeklyPoints += reward.points;
+      if (guildId) {
+        const guildPoints = getUserGuildPoints(user, guildId);
+        guildPoints.weekly += reward.points;
+        guildPoints.total += reward.points;
+      }
       if (reward.box) {
         user.inventory.boxes[reward.box] = (user.inventory.boxes[reward.box] || 0) + 1;
       }
@@ -776,7 +790,7 @@ async function handlePlay(interaction) {
     const eventStartUpdates = { plays: 1 };
     if (use2x) eventStartUpdates.use2x = 1;
     if (useHints === 3) eventStartUpdates.useHints = 1;
-    const completedTasks = updateEventProgress(user, event.progressKey, eventStartUpdates, event);
+    const completedTasks = updateEventProgress(user, event.progressKey, eventStartUpdates, interaction.guildId, event);
     if (completedTasks.length > 0) {
       eventStartMsg = `\n\n🎄 Event tasks completed: ${completedTasks.map(task => task.desc).join(', ')}.`;
     }
@@ -868,7 +882,7 @@ async function handlePlay(interaction) {
           winStreak: u.winStreak
         };
 
-        const completedTasks = updateEventProgress(u, event.progressKey, eventUpdates, event);
+        const completedTasks = updateEventProgress(u, event.progressKey, eventUpdates, interaction.guildId, event);
         if (completedTasks.length > 0) {
           eventMsg = `\n\n🎄 Event tasks completed: ${completedTasks.map(task => task.desc).join(', ')}.`;
         }
@@ -988,7 +1002,7 @@ async function handleBox(interaction) {
   }
 
   user.inventory.boxes[type] -= 1;
-  const reward = openBox(user, type);
+  const reward = openBox(user, type, interaction.guildId);
   let eventMsg = '';
   if (data.events && data.events.winter_holidays) {
     const event = getActiveEvent(data);
@@ -998,7 +1012,7 @@ async function handleBox(interaction) {
       const stageWasCompleted = progress.completedStages.includes(previousStage);
       const updates = { boxesOpened: 1 };
       if (type === 'wordy') updates.wordyBoxes = 1;
-      const completedTasks = updateEventProgress(user, event.progressKey, updates, event);
+      const completedTasks = updateEventProgress(user, event.progressKey, updates, interaction.guildId, event);
       if (completedTasks.length > 0) {
         eventMsg = `\n\n🎄 Event tasks completed: ${completedTasks.map(task => task.desc).join(', ')}.`;
       }
@@ -1244,6 +1258,7 @@ function startWeeklyCron() {
     }
 
     for (const user of Object.values(data.users)) {
+      user.weeklyPoints = 0;
       if (user.guildPoints) {
         for (const guildPoints of Object.values(user.guildPoints)) {
           guildPoints.weekly = 0;
