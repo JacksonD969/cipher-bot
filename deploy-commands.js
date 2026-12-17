@@ -17,6 +17,18 @@ const commands = [
     .setName('inventory')
     .setDescription('View your Cipher inventory, boosts, and titles'),
   new SlashCommandBuilder()
+    .setName('help')
+    .setDescription('Learn how to play Cipher')
+    .addStringOption(opt =>
+      opt.setName('topic').setDescription('Get detailed help on a topic').setRequired(false)
+        .addChoices(
+          { name: 'How to Play', value: 'play' },
+          { name: 'Boxes & Rewards', value: 'boxes' },
+          { name: 'Boosts', value: 'boosts' },
+          { name: 'Events', value: 'events' },
+          { name: 'Leaderboard', value: 'leaderboard' }
+        )),
+  new SlashCommandBuilder()
     .setName('box')
     .setDescription('Manage and open your boxes')
     .addSubcommand(sub =>

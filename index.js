@@ -693,6 +693,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
     if (interaction.commandName === 'play') await handlePlay(interaction);
     else if (interaction.commandName === 'leaderboard') await handleLeaderboard(interaction);
     else if (interaction.commandName === 'inventory') await handleInventory(interaction);
+    else if (interaction.commandName === 'help') await handleHelp(interaction);
     else if (interaction.commandName === 'box') await handleBox(interaction);
     else if (interaction.commandName === 'event') await handleEvent(interaction);
     else if (interaction.commandName === 'notifyme') await handleNotifyMe(interaction);
@@ -804,6 +805,7 @@ async function handlePlay(interaction) {
   const word = pickWord();
   const masked = maskWord(word, useHints);
   activeGames.set(channelId, { word, attempts: 0, userId: interaction.user.id });
+  const showHelpHint = (user.gamesPlayed || 0) < 3;
   user.dailyCount += 1;
   user.gamesPlayed = (user.gamesPlayed || 0) + 1;
   if (cdEntry && cdEntry.timeout) clearTimeout(cdEntry.timeout);
@@ -823,7 +825,7 @@ async function handlePlay(interaction) {
 
   const embed = new EmbedBuilder()
     .setTitle(`${EMOJIS.play} Cipher`)
-    .setDescription(`Guess the word: **${masked}**\n\nType your guess in this channel.${overCap ? '\n\n⚠️ You have reached today\'s points cap. You can still play for event tasks, but points won\'t be counted until tomorrow.' : ''}${boostText}${eventStartMsg}`)
+    .setDescription(`Guess the word: **${masked}**\n\nType your guess in this channel.${showHelpHint ? '\n\n💡 New here? Type `/help` to learn how to play.' : ''}${overCap ? '\n\n⚠️ You have reached today\'s points cap. You can still play for event tasks, but points won\'t be counted until tomorrow.' : ''}${boostText}${eventStartMsg}`)
     .setColor(0x5865F2)
     .setFooter({ text: `First guess = ${guild.settings.pointsFirst} pts | Later = ${guild.settings.pointsLater} pts` });
 
@@ -966,18 +968,96 @@ async function handleInventory(interaction) {
   const gp = user.guildPoints?.[interaction.guildId] || { weekly: 0, total: 0 };
 
   const embed = new EmbedBuilder()
-    .setTitle('Your Cipher Inventory')
+    .setTitle('🎒 Your Inventory')
+    .setColor(0x6c7bff)
+    .setThumbnail(interaction.user.displayAvatarURL({ extension: 'png', size: 128 }))
     .addFields(
-      { name: 'Total Points', value: `${user.totalPoints}`, inline: true },
-      { name: 'Server Points', value: `${gp.total}`, inline: true },
-      { name: 'Weekly Points', value: `${gp.weekly}`, inline: true },
-      { name: 'Daily Points', value: `${user.dailyPoints || 0} / ${DAILY_POINTS_CAP}`, inline: true },
-      { name: 'Games Played', value: `${user.gamesPlayed || 0}`, inline: true },
-      { name: '📦 Boxes', value: `Bronze: ${inv.boxes.bronze}\nDiamond: ${inv.boxes.diamond}\nWordy: ${inv.boxes.wordy}\n\nUse \`/box open\` to open one.`, inline: true },
-      { name: '⚡ Boosts', value: `2x: ${inv.boosts['2x']} turns\n3 Hints: ${inv.boosts['3hints']} turns`, inline: true },
-      { name: '🏅 Titles', value: inv.titles.length > 0 ? inv.titles.join('\n') : 'None', inline: true }
+      {
+        name: '📊 Points',
+        value: `**Total:** ${user.totalPoints}\n**This Server:** ${gp.total}\n**Weekly:** ${gp.weekly}\n**Daily:** ${user.dailyPoints || 0} / ${DAILY_POINTS_CAP}`,
+        inline: true
+      },
+      {
+        name: '🎮 Stats',
+        value: `**Games:** ${user.gamesPlayed || 0}\n**Win Streak:** ${user.winStreak || 0}\n**Best Streak:** ${user.bestWinStreak || 0}`,
+        inline: true
+      },
+      {
+        name: '📦 Boxes',
+        value: `🥉 Bronze: **${inv.boxes.bronze}**\n💎 Diamond: **${inv.boxes.diamond}**\n📖 Wordy: **${inv.boxes.wordy}**`,
+        inline: true
+      },
+      {
+        name: '⚡ Boosts',
+        value: `**2x:** ${inv.boosts['2x']} turns\n**3 Hints:** ${inv.boosts['3hints']} turns`,
+        inline: true
+      },
+      {
+        name: '🏅 Titles',
+        value: inv.titles.length > 0 ? inv.titles.map(t => `• ${t}`).join('\n') : 'None yet',
+        inline: true
+      },
+      {
+        name: '💡 Quick Actions',
+        value: '`/box open` — Open a box\n`/play` — Start a game\n`/event` — View event',
+        inline: true
+      }
     )
-    .setColor(0x5865F2);
+    .setFooter({ text: 'Cipher · Use /help for the full guide' });
+
+  await interaction.reply({ embeds: [embed], flags: MessageFlags.Ephemeral });
+}
+
+async function handleHelp(interaction) {
+  const topic = interaction.options.getString('topic');
+
+  if (!topic) {
+    const embed = new EmbedBuilder()
+      .setTitle('🎮 Cipher — Quick Help')
+      .setDescription('Welcome to Cipher! Here is everything you need to get started.')
+      .addFields(
+        { name: '🎯 How to Play', value: 'Use `/play` to start a round.\nGuess the hidden word in the channel.\n**First guess = 50 pts** · **Later = 25 pts**', inline: false },
+        { name: '📦 Boxes & Rewards', value: 'Win a round → chance to drop a box.\nUse `/box open` to open your boxes.\nUse `/inventory` to view your items.', inline: false },
+        { name: '⚡ Boosts', value: '**2x** — Doubles points from a winning round.\n**3 Hints** — Reveals 3 letters instead of 2.', inline: false },
+        { name: '🏆 Leaderboard', value: 'Use `/leaderboard` to see the weekly top 10.\nResets every Sunday at 00:00 UTC.', inline: false },
+        { name: '🎄 Events', value: 'Use `/event` to view the active seasonal event.\nComplete tasks to earn exclusive rewards.', inline: false },
+        { name: '💡 Tip', value: 'Use `/play 2x:true` to activate a 2x boost for that round.\nUse `/play 3hints:true` to activate a 3-hints boost.', inline: false }
+      )
+      .setColor(0x6c7bff)
+      .setFooter({ text: 'Cipher · Use /help topic:<name> for more details' });
+
+    return interaction.reply({ embeds: [embed], flags: MessageFlags.Ephemeral });
+  }
+
+  const topics = {
+    play: {
+      title: '🎯 How to Play',
+      desc: '**Start a round:** `/play`\n**Guess the word:** Type your guess in the same channel.\n**Scoring:** First guess = 50 pts · Later = 25 pts.\n**Cooldown:** Wait between rounds (default 300s).\n**Daily cap:** Round points stop counting after 500/day.\n\n**Tip:** Use `/play 2x:true` to double points, or `/play 3hints:true` for extra letters.'
+    },
+    boxes: {
+      title: '📦 Boxes & Rewards',
+      desc: '**Drop rates:** Bronze 5% · Diamond 3% · Wordy 3%.\n**Bronze:** 50–150 pts + 1-turn boost.\n**Diamond:** 200–500 pts + 3-turn boost.\n**Wordy:** 300–800 pts + 5-turn boost + Wordy Master title.\n\n**Open boxes:** `/box open type:<bronze|diamond|wordy>`\n**View inventory:** `/inventory`'
+    },
+    boosts: {
+      title: '⚡ Boosts',
+      desc: '**2x Multiplier:** Doubles points from a winning round.\n**3 Hints:** Reveals 3 letters instead of 2.\n\n**Activate:** `/play 2x:true` and/or `/play 3hints:true`.\n**Note:** Boosts are consumed when the round starts, even if you lose.\n**View boosts:** `/inventory`'
+    },
+    events: {
+      title: '🎄 Seasonal Events',
+      desc: '**Duration:** 20 days per event.\n**Stages:** 5 stages, 3 tasks each.\n**Rewards:** Stage rewards + final reward.\n**Current event:** Winter Holidays.\n\n**View event:** `/event`\n**Track progress:** Tasks update automatically after each round.'
+    },
+    leaderboard: {
+      title: '🏆 Leaderboard',
+      desc: '**Weekly leaderboard:** `/leaderboard` shows the top 10 in your server.\n**Resets:** Every Sunday at 00:00 UTC.\n**Weekly champion:** Top player gets a Wordy Box + title.\n**Global leaderboard:** Visit our website for the all-time top 100.'
+    }
+  };
+
+  const t = topics[topic];
+  const embed = new EmbedBuilder()
+    .setTitle(t.title)
+    .setDescription(t.desc)
+    .setColor(0x6c7bff)
+    .setFooter({ text: 'Cipher · Use /help for the full guide' });
 
   await interaction.reply({ embeds: [embed], flags: MessageFlags.Ephemeral });
 }
