@@ -617,6 +617,8 @@ const client = new Client({
 });
 
 const apiServer = http.createServer(async (req, res) => {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+
   if (req.url === '/api/leaderboard') {
     try {
       const data = loadData();
