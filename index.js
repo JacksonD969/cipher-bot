@@ -2,6 +2,7 @@ require('dotenv').config();
 const { Client, GatewayIntentBits, Events, EmbedBuilder, PermissionFlagsBits, MessageFlags } = require('discord.js');
 const fs = require('fs');
 const cron = require('node-cron');
+const http = require('http');
 
 const BOT_DEVS = (process.env.BOT_DEVS || '').split(',').map(id => id.trim()).filter(Boolean);
 const EMOJIS = {
@@ -613,6 +614,53 @@ const cooldowns = new Map(); // userId -> { lastPlay, timeout }
 
 const client = new Client({
   intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent]
+});
+
+const apiServer = http.createServer(async (req, res) => {
+  if (req.url === '/api/leaderboard') {
+    try {
+      const data = loadData();
+      const sorted = Object.entries(data.users)
+        .map(([id, u]) => ({
+          id,
+          totalPoints: u.totalPoints || 0,
+          weeklyPoints: u.weeklyPoints || 0,
+          gamesPlayed: u.gamesPlayed || 0
+        }))
+        .filter(u => u.totalPoints > 0)
+        .sort((a, b) => b.totalPoints - a.totalPoints)
+        .slice(0, 100);
+
+      const enriched = await Promise.all(sorted.map(async (u) => {
+        const cached = client.users.cache.get(u.id);
+        const user = cached || await client.users.fetch(u.id).catch(() => null);
+        return {
+          ...u,
+          username: user ? user.username : 'Unknown',
+          avatar: user ? user.displayAvatarURL({ extension: 'png', size: 128 }) : null
+        };
+      }));
+
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ leaderboard: enriched, updatedAt: new Date().toISOString() }));
+    } catch (err) {
+      console.error('Failed to load leaderboard:', err);
+      res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ error: 'Failed to load leaderboard' }));
+    }
+    return;
+  }
+
+  res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
+  res.end(JSON.stringify({ error: 'Not found' }));
+});
+
+const apiPort = Number(process.env.PORT || 3000);
+apiServer.on('error', (err) => {
+  console.error('Leaderboard API server error:', err);
+});
+apiServer.listen(apiPort, '0.0.0.0', () => {
+  console.log(`Leaderboard API listening on 0.0.0.0:${apiPort}`);
 });
 
 client.once(Events.ClientReady, (c) => {
