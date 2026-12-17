@@ -624,6 +624,7 @@ client.once(Events.ClientReady, (c) => {
 
 client.on(Events.InteractionCreate, async (interaction) => {
   if (!interaction.isChatInputCommand()) return;
+  console.log(`[DEBUG] Command: ${interaction.commandName}`);
   try {
     if (interaction.commandName === 'play') await handlePlay(interaction);
     else if (interaction.commandName === 'leaderboard') await handleLeaderboard(interaction);
@@ -854,15 +855,22 @@ async function handlePlay(interaction) {
 }
 
 async function handleLeaderboard(interaction) {
+  console.log('[Leaderboard] Command received');
+  await interaction.deferReply();
+  console.log('[Leaderboard] Deferred');
+
   const data = loadData();
   const guildId = interaction.guildId;
 
   let memberIds;
   try {
     const guild = await client.guilds.fetch(guildId);
-    const members = await guild.members.fetch();
+    const members = guild.members.cache.size > 0
+      ? guild.members.cache
+      : await guild.members.fetch();
     memberIds = new Set(members.map(member => member.id));
-  } catch {
+  } catch (err) {
+    console.error('[Leaderboard] members fetch error:', err);
     memberIds = new Set();
   }
 
@@ -874,10 +882,7 @@ async function handleLeaderboard(interaction) {
     .slice(0, 10);
 
   if (sorted.length === 0) {
-    return interaction.reply({
-      content: 'No scores yet this week in this server.',
-      flags: MessageFlags.Ephemeral
-    });
+    return interaction.editReply({ content: 'No scores yet this week in this server.' });
   }
 
   const lines = sorted.map(([id, pts], i) => `${i + 1}. <@${id}> — **${pts}** points`);
@@ -887,7 +892,7 @@ async function handleLeaderboard(interaction) {
     .setColor(0xFEE75C)
     .setFooter({ text: `${interaction.guild.name} · Resets every Sunday at 00:00 UTC` });
 
-  await interaction.reply({ embeds: [embed] });
+  await interaction.editReply({ embeds: [embed] });
 }
 
 async function handleInventory(interaction) {
