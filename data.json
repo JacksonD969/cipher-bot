@@ -1,4 +1,7 @@
 {
+  "botDevs": [],
+  "logChannel": null,
+  "bans": {},
   "guilds": {},
   "users": {},
   "weekly": {

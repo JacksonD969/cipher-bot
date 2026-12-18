@@ -1,5 +1,5 @@
 require('dotenv').config();
-const { REST, Routes, SlashCommandBuilder } = require('discord.js');
+const { REST, Routes, SlashCommandBuilder, ChannelType } = require('discord.js');
 
 const rest = new REST({ version: '10' }).setToken(process.env.DISCORD_TOKEN);
 const commands = [
@@ -97,7 +97,30 @@ const commands = [
     .addSubcommand(sub =>
       sub.setName('reload').setDescription('Reload data.json from disk'))
     .addSubcommand(sub =>
-      sub.setName('debug').setDescription('View diagnostic info'))
+      sub.setName('debug').setDescription('View diagnostic info')),
+  new SlashCommandBuilder()
+    .setName('set')
+    .setDescription('Bot developer settings')
+    .addSubcommand(sub =>
+      sub.setName('admin').setDescription('Grant bot developer permissions to a user')
+        .addUserOption(opt => opt.setName('user').setDescription('User to grant').setRequired(true)))
+    .addSubcommand(sub =>
+      sub.setName('logs').setDescription('Set the log channel for player logs')
+        .addChannelOption(opt => opt.setName('channel').setDescription('Log channel').setRequired(true)
+          .addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement))),
+  new SlashCommandBuilder()
+    .setName('fakeban')
+    .setDescription('Send a clearly labeled fake ban message for testing')
+    .addUserOption(opt => opt.setName('user').setDescription('User to fake ban').setRequired(true)),
+  new SlashCommandBuilder()
+    .setName('ban')
+    .setDescription('Ban a user from playing Cipher globally')
+    .addUserOption(opt => opt.setName('user').setDescription('User to ban').setRequired(true))
+    .addStringOption(opt => opt.setName('duration').setDescription('Ban duration (e.g. 1h, 1d, 7d, permanent)').setRequired(true)),
+  new SlashCommandBuilder()
+    .setName('unban')
+    .setDescription('Unban a user from playing Cipher')
+    .addUserOption(opt => opt.setName('user').setDescription('User to unban').setRequired(true)),
 ].map(command => command.toJSON());
 
 (async () => {

@@ -12,10 +12,48 @@ const EMOJIS = {
   leaderboard: '<:cipher_leaderboard:1580687286734036992>',
   logo: '<:cipher_logo:1580687288818733236>'
 };
-const SUPPORT_GUILD_ID = process.env.SUPPORT_GUILD_ID || '';
-
 function isBotDev(userId) {
-  return BOT_DEVS.includes(userId);
+  const data = loadData();
+  return BOT_DEVS.includes(userId) || data.botDevs.includes(userId);
+}
+
+function getBanInfo(data, userId) {
+  const ban = data.bans[userId];
+  if (!ban) return null;
+
+  if (ban.expiresAt) {
+    const expiresAt = Date.parse(ban.expiresAt);
+    if (Number.isFinite(expiresAt) && expiresAt <= Date.now()) {
+      delete data.bans[userId];
+      return null;
+    }
+  }
+  return ban;
+}
+
+function isBanned(data, userId) {
+  return getBanInfo(data, userId) !== null;
+}
+
+function isPermanentlyBanned(data, userId, now = new Date()) {
+  const ban = data.bans && data.bans[userId];
+  if (!ban) return false;
+  if (ban.expiresAt && new Date(ban.expiresAt) < now) return false;
+  return ban.expiresAt === null;
+}
+
+async function sendLog(data, message) {
+  if (!data.logChannel) return;
+  try {
+    const channel = await client.channels.fetch(data.logChannel);
+    if (!channel || !channel.isTextBased() || typeof channel.send !== 'function') {
+      console.error(`Configured log channel ${data.logChannel} is not a text channel.`);
+      return;
+    }
+    await channel.send({ content: message, allowedMentions: { parse: [] } });
+  } catch (error) {
+    console.error('Failed to send a bot log:', error);
+  }
 }
 
 const testingChannels = new Set();
@@ -357,16 +395,35 @@ const DEFAULT_SETTINGS = {
 
 function loadData() {
   if (!fs.existsSync(DATA_FILE)) {
-    const initial = { guilds: {}, users: {}, weekly: { lastReset: null, leader: null }, dmEnabled: [] };
+    const initial = {
+      botDevs: [],
+      logChannel: null,
+      bans: {},
+      guilds: {},
+      users: {},
+      weekly: { lastReset: null, leader: null },
+      dmEnabled: []
+    };
     fs.writeFileSync(DATA_FILE, JSON.stringify(initial, null, 2));
     return initial;
   }
   try {
     const data = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
+    if (!Array.isArray(data.botDevs)) data.botDevs = [];
+    if (typeof data.logChannel !== 'string') data.logChannel = null;
+    if (!data.bans || typeof data.bans !== 'object' || Array.isArray(data.bans)) data.bans = {};
     if (!Array.isArray(data.dmEnabled)) data.dmEnabled = [];
     return data;
   } catch {
-    return { guilds: {}, users: {}, weekly: { lastReset: null, leader: null }, dmEnabled: [] };
+    return {
+      botDevs: [],
+      logChannel: null,
+      bans: {},
+      guilds: {},
+      users: {},
+      weekly: { lastReset: null, leader: null },
+      dmEnabled: []
+    };
   }
 }
 
@@ -636,7 +693,11 @@ const apiServer = http.createServer(async (req, res) => {
   if (req.url === '/api/leaderboard') {
     try {
       const data = loadData();
+      if (!data.bans) data.bans = {};
+
+      const now = new Date();
       const sorted = Object.entries(data.users)
+        .filter(([id]) => !isPermanentlyBanned(data, id, now))
         .map(([id, u]) => ({
           id,
           totalPoints: u.totalPoints || 0,
@@ -700,6 +761,8 @@ client.on(Events.InteractionCreate, async (interaction) => {
     else if (interaction.commandName === 'settings') await handleSettings(interaction);
     else if (interaction.commandName === 'channel') await handleChannel(interaction);
     else if (interaction.commandName === 'bot') await handleBot(interaction);
+    else if (interaction.commandName === 'set' || interaction.commandName === 'ban' || interaction.commandName === 'unban') await handleBot(interaction);
+    else if (interaction.commandName === 'fakeban') await handleFakeBan(interaction);
   } catch (err) {
     console.error(err);
     recentErrors.push(`${new Date().toISOString()}: ${err.message}`);
@@ -742,6 +805,17 @@ async function handlePlay(interaction) {
   }
 
   const user = getUser(data, interaction.user.id);
+  if (isBanned(data, interaction.user.id)) {
+    const banInfo = getBanInfo(data, interaction.user.id);
+    const expires = banInfo.expiresAt
+      ? `until ${new Date(banInfo.expiresAt).toLocaleString()}`
+      : 'permanently';
+    return interaction.reply({
+      content: `🚫 You are banned from playing Cipher ${expires}.\n\nReason: ${banInfo.reason || 'No reason provided.'}`,
+      flags: MessageFlags.Ephemeral
+    });
+  }
+
   const want2x = interaction.options.getBoolean('2x') || false;
   const wantHints = interaction.options.getBoolean('3hints') || false;
 
@@ -784,6 +858,7 @@ async function handlePlay(interaction) {
   const event = getActiveEvent(data);
   const isTestingAtStart = testingChannels.has(channelId);
   let eventStartMsg = '';
+  let eventStartStageLog = null;
   if (event.active && !isTestingAtStart) {
     const progress = getUserEventProgress(user, event.progressKey);
     const previousStage = progress.stage;
@@ -796,6 +871,7 @@ async function handlePlay(interaction) {
       eventStartMsg = `\n\n🎄 Event tasks completed: ${completedTasks.map(task => task.desc).join(', ')}.`;
     }
     if (!stageWasCompleted && progress.completedStages.includes(previousStage)) {
+      eventStartStageLog = `🎄 **${interaction.user.tag}** completed event stage **${previousStage}** in **${interaction.guild?.name || 'Unknown server'}**.`;
       const reward = STAGE_REWARDS[previousStage];
       const stageReward = `${reward.points} points${reward.box ? ` and a ${reward.box.charAt(0).toUpperCase() + reward.box.slice(1)} Box` : ''}${reward.title ? ` and the ${reward.title} title` : ''}`;
       eventStartMsg += `\n🏆 Stage ${previousStage} complete! Reward: ${stageReward}.`;
@@ -822,6 +898,7 @@ async function handlePlay(interaction) {
   }, guild.settings.cooldown * 1000);
   cooldowns.set(interaction.user.id, { lastPlay: now, timeout });
   saveData(data);
+  if (eventStartStageLog) void sendLog(data, eventStartStageLog);
 
   const embed = new EmbedBuilder()
     .setTitle(`${EMOJIS.play} Cipher`)
@@ -855,6 +932,7 @@ async function handlePlay(interaction) {
 
       if (!isTestingNow) {
         u.totalPoints += cappedPts;
+        u.weeklyPoints += cappedPts;
         const gp = getGuildPoints(d, interaction.user.id, guildId);
         gp.weekly += cappedPts;
         gp.total += cappedPts;
@@ -873,6 +951,7 @@ async function handlePlay(interaction) {
       }
 
       let eventMsg = '';
+      let completedStageLog = null;
       if (!isTestingNow && event.active) {
         const progress = getUserEventProgress(u, event.progressKey);
         const previousStage = progress.stage;
@@ -889,12 +968,17 @@ async function handlePlay(interaction) {
           eventMsg = `\n\n🎄 Event tasks completed: ${completedTasks.map(task => task.desc).join(', ')}.`;
         }
         if (!stageWasCompleted && progress.completedStages.includes(previousStage)) {
+          completedStageLog = `🎄 **${interaction.user.tag}** completed event stage **${previousStage}** in **${interaction.guild?.name || 'Unknown server'}**.`;
           const reward = STAGE_REWARDS[previousStage];
           const stageReward = `${reward.points} points${reward.box ? ` and a ${reward.box.charAt(0).toUpperCase() + reward.box.slice(1)} Box` : ''}${reward.title ? ` and the ${reward.title} title` : ''}`;
           eventMsg += `\n🏆 Stage ${previousStage} complete! Reward: ${stageReward}.`;
         }
       }
       saveData(d);
+      if (!isTestingNow) {
+        if (completedStageLog) void sendLog(d, completedStageLog);
+        void sendLog(d, `🏆 **${interaction.user.tag}** won a round in **${interaction.guild?.name || 'Unknown server'}** (+${cappedPts} pts).`);
+      }
 
       const winEmbed = new EmbedBuilder()
         .setTitle(`${EMOJIS.win} Correct!`)
@@ -927,6 +1011,7 @@ async function handleLeaderboard(interaction) {
 
   const data = loadData();
   const guildId = interaction.guildId;
+  const now = new Date();
 
   let memberIds;
   try {
@@ -941,8 +1026,8 @@ async function handleLeaderboard(interaction) {
   }
 
   const sorted = Object.entries(data.users)
-    .filter(([id]) => memberIds.has(id))
-    .map(([id, user]) => [id, user.guildPoints?.[guildId]?.weekly || 0])
+    .filter(([id]) => memberIds.has(id) && !isPermanentlyBanned(data, id, now))
+    .map(([id, user]) => [id, user.guildPoints?.[guildId]?.weekly || user.weeklyPoints || 0])
     .filter(([, pts]) => pts > 0)
     .sort((a, b) => b[1] - a[1])
     .slice(0, 10);
@@ -1084,6 +1169,7 @@ async function handleBox(interaction) {
   user.inventory.boxes[type] -= 1;
   const reward = openBox(user, type, interaction.guildId);
   let eventMsg = '';
+  let completedStageLog = null;
   if (data.events && data.events.winter_holidays) {
     const event = getActiveEvent(data);
     if (event.active) {
@@ -1097,6 +1183,7 @@ async function handleBox(interaction) {
         eventMsg = `\n\n🎄 Event tasks completed: ${completedTasks.map(task => task.desc).join(', ')}.`;
       }
       if (!stageWasCompleted && progress.completedStages.includes(previousStage)) {
+        completedStageLog = `🎄 **${interaction.user.tag}** completed event stage **${previousStage}** in **${interaction.guild?.name || 'Unknown server'}**.`;
         const stageReward = STAGE_REWARDS[previousStage];
         const rewardText = `${stageReward.points} points${stageReward.box ? ` and a ${stageReward.box.charAt(0).toUpperCase() + stageReward.box.slice(1)} Box` : ''}${stageReward.title ? ` and the ${stageReward.title} title` : ''}`;
         eventMsg += `\n🏆 Stage ${previousStage} complete! Reward: ${rewardText}.`;
@@ -1104,6 +1191,8 @@ async function handleBox(interaction) {
     }
   }
   saveData(data);
+  if (completedStageLog) void sendLog(data, completedStageLog);
+  void sendLog(data, `📦 **${interaction.user.tag}** opened a **${type}** box in **${interaction.guild?.name || 'Unknown server'}** (+${reward.pts} pts).`);
 
   const embed = new EmbedBuilder()
     .setTitle(`${BOX_EMOJIS[type]} ${type.charAt(0).toUpperCase() + type.slice(1)} Box Opened!`)
@@ -1296,6 +1385,7 @@ async function handleChannel(interaction) {
 function startWeeklyCron() {
   cron.schedule('0 0 * * 0', async () => {
     const data = loadData();
+    const now = new Date();
     for (const [guildId, guild] of client.guilds.cache) {
       try {
         const members = guild.members.cache.size > 0
@@ -1304,7 +1394,7 @@ function startWeeklyCron() {
         const memberIds = new Set(members.map(member => member.id));
 
         const sorted = Object.entries(data.users)
-          .filter(([id]) => memberIds.has(id))
+          .filter(([id]) => memberIds.has(id) && !isPermanentlyBanned(data, id, now))
           .map(([id, user]) => [id, user.guildPoints?.[guildId]?.weekly || 0])
           .filter(([, pts]) => pts > 0)
           .sort((a, b) => b[1] - a[1]);
@@ -1423,12 +1513,73 @@ async function handleBot(interaction) {
     return interaction.reply({ content: 'You do not have permission to use this command.', flags: MessageFlags.Ephemeral });
   }
 
-  if (SUPPORT_GUILD_ID && interaction.guildId !== SUPPORT_GUILD_ID) {
-    return interaction.reply({ content: 'This command can only be used in the support server.', flags: MessageFlags.Ephemeral });
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  const sub = interaction.commandName === 'bot' || interaction.commandName === 'set'
+    ? interaction.options.getSubcommand()
+    : interaction.commandName;
+
+  if (sub === 'admin') {
+    const data = loadData();
+    const target = interaction.options.getUser('user');
+    if (data.botDevs.includes(target.id)) {
+      return interaction.editReply({ content: `${target} is already a bot developer.` });
+    }
+    data.botDevs.push(target.id);
+    saveData(data);
+    await sendLog(data, `🛡️ **${interaction.user.tag}** granted bot developer permissions to **${target.tag}**.`);
+    return interaction.editReply({ content: `Granted bot developer to ${target}.` });
   }
 
-  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-  const sub = interaction.options.getSubcommand();
+  if (sub === 'logs') {
+    const data = loadData();
+    const channel = interaction.options.getChannel('channel');
+    data.logChannel = channel.id;
+    saveData(data);
+    return interaction.editReply({ content: `Log channel set to ${channel}.` });
+  }
+
+  if (sub === 'ban') {
+    const target = interaction.options.getUser('user');
+    const duration = interaction.options.getString('duration').trim().toLowerCase();
+    let expiresAt = null;
+    if (duration !== 'permanent') {
+      const match = duration.match(/^(\d+)([hdm])$/);
+      const amount = match ? Number(match[1]) : 0;
+      if (!match || !Number.isSafeInteger(amount) || amount < 1) {
+        return interaction.editReply({ content: 'Invalid duration. Use e.g. 1h, 1d, 7d, or permanent.' });
+      }
+      const unit = match[2];
+      const milliseconds = unit === 'h' ? amount * 3600000 : unit === 'd' ? amount * 86400000 : amount * 60000;
+      const expiry = new Date(Date.now() + milliseconds);
+      if (!Number.isFinite(expiry.getTime())) {
+        return interaction.editReply({ content: 'Invalid duration. Choose a shorter ban duration.' });
+      }
+      expiresAt = expiry.toISOString();
+    }
+
+    const data = loadData();
+    data.bans[target.id] = {
+      reason: 'Banned by developer',
+      expiresAt,
+      bannedBy: interaction.user.id,
+      bannedAt: new Date().toISOString()
+    };
+    saveData(data);
+    await sendLog(data, `🔨 **${interaction.user.tag}** banned **${target.tag}** (${duration}).`);
+    return interaction.editReply({ content: `Banned ${target} (${duration}).` });
+  }
+
+  if (sub === 'unban') {
+    const target = interaction.options.getUser('user');
+    const data = loadData();
+    if (!data.bans[target.id]) {
+      return interaction.editReply({ content: `${target} is not banned.` });
+    }
+    delete data.bans[target.id];
+    saveData(data);
+    await sendLog(data, `✅ **${interaction.user.tag}** unbanned **${target.tag}**.`);
+    return interaction.editReply({ content: `Unbanned ${target}.` });
+  }
 
   if (sub === 'stats') {
     const data = loadData();
@@ -1533,6 +1684,27 @@ async function handleBot(interaction) {
       )
       .setColor(0xFEE75C);
     return interaction.editReply({ embeds: [embed] });
+  }
+}
+
+async function handleFakeBan(interaction) {
+  if (!isBotDev(interaction.user.id)) {
+    return interaction.reply({ content: 'You do not have permission to use this command.', flags: MessageFlags.Ephemeral });
+  }
+
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  const target = interaction.options.getUser('user');
+  try {
+    await target.send({
+      embeds: [new EmbedBuilder()
+        .setTitle('🔨 You have been banned')
+        .setDescription('You have been banned from Cipher.\n\n**Reason:** Testing\n**Duration:** Permanent\n\nThis is a test. You are not actually banned.')
+        .setColor(0xf87171)]
+    });
+    return interaction.editReply({ content: `Fake ban message sent to ${target}.` });
+  } catch (error) {
+    console.warn(`Failed to send fake ban DM to ${target.id}:`, error);
+    return interaction.editReply({ content: `Could not send a DM to ${target}.` });
   }
 }
 
