@@ -1,10 +1,11 @@
 require('dotenv').config();
-const { Client, GatewayIntentBits, Events, EmbedBuilder, PermissionFlagsBits, MessageFlags } = require('discord.js');
+const { Client, GatewayIntentBits, Events, EmbedBuilder, PermissionFlagsBits, MessageFlags, ChannelType } = require('discord.js');
 const fs = require('fs');
 const cron = require('node-cron');
 const http = require('http');
 
 const BOT_DEVS = (process.env.BOT_DEVS || '').split(',').map(id => id.trim()).filter(Boolean);
+const SUPPORT_GUILD_ID = (process.env.SUPPORT_GUILD_ID || '').trim() || null;
 const EMOJIS = {
   win: '<:cipher_win:1580687292798992544>',
   play: '<:cipher_play:1580687290928341204>',
@@ -393,6 +394,21 @@ const DEFAULT_SETTINGS = {
   weeklyRole: null
 };
 
+const TICKET_FAQ = [
+  { keywords: ['how', 'play', 'start', 'game'], answer: 'Use `/play` in the main channel. If it doesn\'t work, ask an admin to run `/channel setup`.' },
+  { keywords: ['cooldown', 'wait', 'time'], answer: 'Cooldowns are set by admins with `/settings cooldown`. The default is 300 seconds (5 minutes).' },
+  { keywords: ['box', 'open', 'reward'], answer: 'Boxes drop from wins. Open them with `/box open type:<bronze|diamond|wordy>`. View your boxes with `/inventory`.' },
+  { keywords: ['boost', '2x', 'hint', '3hints'], answer: 'Boosts are activated with `/play 2x:true` or `/play 3hints:true`. They are consumed when the round starts.' },
+  { keywords: ['leaderboard', 'rank', 'top'], answer: 'Use `/leaderboard` to see the weekly top 10 in your server. The global leaderboard is on our website.' },
+  { keywords: ['event', 'winter', 'holiday', 'stage'], answer: 'Use `/event` to view the active seasonal event. Complete tasks to earn rewards.' },
+  { keywords: ['ban', 'banned', 'unban'], answer: 'If you believe you were banned unfairly, a developer will review your case. Please wait for a staff member.' },
+  { keywords: ['point', 'score', 'daily', 'cap'], answer: 'Round points stop counting after the daily cap (default 500). Boxes and event rewards are not capped.' },
+  { keywords: ['help', 'command', 'guide'], answer: 'Use `/help` for a full guide, or `/help topic:<play|boxes|boosts|events|leaderboard>` for details.' },
+  { keywords: ['bug', 'error', 'broken', 'crash'], answer: 'Thanks for reporting! A staff member will look into it. Please describe what happened.' },
+  { keywords: ['invite', 'add', 'server'], answer: 'You can add Cipher to your server using the invite link on our website.' },
+  { keywords: ['website', 'site', 'link'], answer: 'Our official website has the global leaderboard, rules, and more.' }
+];
+
 function loadData() {
   if (!fs.existsSync(DATA_FILE)) {
     const initial = {
@@ -402,7 +418,9 @@ function loadData() {
       guilds: {},
       users: {},
       weekly: { lastReset: null, leader: null },
-      dmEnabled: []
+      dmEnabled: [],
+      welcome: { enabled: false, channel: null },
+      ticket: { enabled: false, channel: null }
     };
     fs.writeFileSync(DATA_FILE, JSON.stringify(initial, null, 2));
     return initial;
@@ -413,6 +431,8 @@ function loadData() {
     if (typeof data.logChannel !== 'string') data.logChannel = null;
     if (!data.bans || typeof data.bans !== 'object' || Array.isArray(data.bans)) data.bans = {};
     if (!Array.isArray(data.dmEnabled)) data.dmEnabled = [];
+    if (!data.welcome || typeof data.welcome !== 'object') data.welcome = { enabled: false, channel: null };
+    if (!data.ticket || typeof data.ticket !== 'object') data.ticket = { enabled: false, channel: null };
     return data;
   } catch {
     return {
@@ -422,7 +442,9 @@ function loadData() {
       guilds: {},
       users: {},
       weekly: { lastReset: null, leader: null },
-      dmEnabled: []
+      dmEnabled: [],
+      welcome: { enabled: false, channel: null },
+      ticket: { enabled: false, channel: null }
     };
   }
 }
@@ -684,7 +706,12 @@ const activeGames = new Map();
 const cooldowns = new Map(); // userId -> { lastPlay, timeout }
 
 const client = new Client({
-  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent]
+  intents: [
+    GatewayIntentBits.Guilds,
+    GatewayIntentBits.GuildMessages,
+    GatewayIntentBits.GuildMembers,
+    GatewayIntentBits.MessageContent
+  ]
 });
 
 const apiServer = http.createServer(async (req, res) => {
@@ -747,6 +774,52 @@ client.once(Events.ClientReady, (c) => {
   startEventCron();
 });
 
+client.on(Events.GuildMemberAdd, async (member) => {
+  const data = loadData();
+  if (!data.welcome.enabled || !data.welcome.channel) return;
+  try {
+    const channel = await client.channels.fetch(data.welcome.channel);
+    if (!channel || !channel.isTextBased() || typeof channel.send !== 'function') return;
+    const embed = new EmbedBuilder()
+      .setTitle('👋 Welcome to the server!')
+      .setDescription(`Hey ${member}, welcome!\n\nTry \`/play\` to start playing **Cipher** — the word-guessing game.\nUse \`/help\` to learn how to play.`)
+      .setColor(0x6c7bff)
+      .setThumbnail(member.user.displayAvatarURL({ extension: 'png', size: 128 }));
+    await channel.send({ embeds: [embed] });
+  } catch (error) {
+    console.error('[Welcome] Error:', error);
+  }
+});
+
+client.on(Events.MessageCreate, async (message) => {
+  if (message.author.bot || !message.guild) return;
+
+  const data = loadData();
+  if (!data.ticket.enabled || !data.ticket.channel) return;
+  if (message.channelId !== data.ticket.channel) return;
+
+  try {
+    const thread = await message.channel.threads.create({
+      name: `ticket-${message.author.username}`.slice(0, 100),
+      type: ChannelType.PrivateThread,
+      invitable: false
+    });
+    await thread.members.add(message.author.id);
+    await thread.send(`👋 Hello ${message.author}, a staff member will be with you shortly.\n\nWhile you wait, tell me your question and I'll try to answer it.`);
+
+    const lower = message.content.toLowerCase();
+    const match = TICKET_FAQ.find(faq => faq.keywords.some(keyword => lower.includes(keyword)));
+    if (match) {
+      await thread.send(`💡 **Possible answer:** ${match.answer}`);
+    } else {
+      await thread.send(`🤔 I don't know the answer to that. A staff member will help you soon.`);
+    }
+    await sendLog(data, `🎫 **${message.author.tag}** opened a ticket: ${thread}`);
+  } catch (error) {
+    console.error('[Ticket] Error:', error);
+  }
+});
+
 client.on(Events.InteractionCreate, async (interaction) => {
   if (!interaction.isChatInputCommand()) return;
   console.log(`[DEBUG] Command: ${interaction.commandName}`);
@@ -763,6 +836,8 @@ client.on(Events.InteractionCreate, async (interaction) => {
     else if (interaction.commandName === 'bot') await handleBot(interaction);
     else if (interaction.commandName === 'set' || interaction.commandName === 'ban' || interaction.commandName === 'unban') await handleBot(interaction);
     else if (interaction.commandName === 'fakeban') await handleFakeBan(interaction);
+    else if (interaction.commandName === 'welcome') await handleWelcome(interaction);
+    else if (interaction.commandName === 'ticket') await handleTicket(interaction);
   } catch (err) {
     console.error(err);
     recentErrors.push(`${new Date().toISOString()}: ${err.message}`);
@@ -1506,6 +1581,65 @@ function startEventCron() {
       console.error('Failed to check whether the winter event has ended:', error);
     }
   });
+}
+
+async function handleWelcome(interaction) {
+  if (!interaction.memberPermissions.has(PermissionFlagsBits.ManageGuild)) {
+    return interaction.reply({ content: 'You need Manage Server permission.', flags: MessageFlags.Ephemeral });
+  }
+
+  const data = loadData();
+  const subcommand = interaction.options.getSubcommand();
+
+  if (subcommand === 'on') {
+    data.welcome.enabled = true;
+    saveData(data);
+    return interaction.reply({ content: '✅ Welcome messages enabled.', flags: MessageFlags.Ephemeral });
+  }
+  if (subcommand === 'off') {
+    data.welcome.enabled = false;
+    saveData(data);
+    return interaction.reply({ content: '🔕 Welcome messages disabled.', flags: MessageFlags.Ephemeral });
+  }
+  if (subcommand === 'channel') {
+    const channel = interaction.options.getChannel('channel');
+    data.welcome.channel = channel.id;
+    saveData(data);
+    return interaction.reply({ content: `Welcome channel set to ${channel}.`, flags: MessageFlags.Ephemeral });
+  }
+}
+
+async function handleTicket(interaction) {
+  if (!interaction.memberPermissions.has(PermissionFlagsBits.ManageGuild)) {
+    return interaction.reply({ content: 'You need Manage Server permission.', flags: MessageFlags.Ephemeral });
+  }
+
+  const data = loadData();
+  const subcommand = interaction.options.getSubcommand();
+
+  if (SUPPORT_GUILD_ID && interaction.guildId !== SUPPORT_GUILD_ID) {
+    return interaction.reply({ content: 'Tickets can only be configured in the support server.', flags: MessageFlags.Ephemeral });
+  }
+
+  if (subcommand === 'on') {
+    const channel = interaction.options.getChannel('channel');
+    data.ticket.enabled = true;
+    data.ticket.channel = channel.id;
+    saveData(data);
+    return interaction.reply({ content: `✅ Ticket system enabled in ${channel}.`, flags: MessageFlags.Ephemeral });
+  }
+  if (subcommand === 'off') {
+    data.ticket.enabled = false;
+    saveData(data);
+    return interaction.reply({ content: '🔕 Ticket system disabled.', flags: MessageFlags.Ephemeral });
+  }
+  if (subcommand === 'close') {
+    if (!interaction.channel.isThread()) {
+      return interaction.reply({ content: 'This command can only be used inside a ticket thread.', flags: MessageFlags.Ephemeral });
+    }
+    await interaction.reply({ content: '🔒 Closing ticket...', flags: MessageFlags.Ephemeral });
+    setTimeout(() => interaction.channel.setArchived(true).catch(() => {}), 2000);
+  }
 }
 
 async function handleBot(interaction) {

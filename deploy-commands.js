@@ -1,5 +1,5 @@
 require('dotenv').config();
-const { REST, Routes, SlashCommandBuilder, ChannelType } = require('discord.js');
+const { REST, Routes, SlashCommandBuilder, ChannelType, PermissionFlagsBits } = require('discord.js');
 
 const rest = new REST({ version: '10' }).setToken(process.env.DISCORD_TOKEN);
 const commands = [
@@ -121,6 +121,28 @@ const commands = [
     .setName('unban')
     .setDescription('Unban a user from playing Cipher')
     .addUserOption(opt => opt.setName('user').setDescription('User to unban').setRequired(true)),
+  new SlashCommandBuilder()
+    .setName('welcome')
+    .setDescription('Configure welcome messages for new members')
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
+    .addSubcommand(sub =>
+      sub.setName('on').setDescription('Enable welcome messages'))
+    .addSubcommand(sub =>
+      sub.setName('off').setDescription('Disable welcome messages'))
+    .addSubcommand(sub =>
+      sub.setName('channel').setDescription('Set the welcome channel')
+        .addChannelOption(opt => opt.setName('channel').setDescription('Welcome channel').setRequired(true))),
+  new SlashCommandBuilder()
+    .setName('ticket')
+    .setDescription('Manage the support ticket system')
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
+    .addSubcommand(sub =>
+      sub.setName('on').setDescription('Enable tickets in a channel')
+        .addChannelOption(opt => opt.setName('channel').setDescription('Ticket channel').setRequired(true)))
+    .addSubcommand(sub =>
+      sub.setName('off').setDescription('Disable the ticket system'))
+    .addSubcommand(sub =>
+      sub.setName('close').setDescription('Close the current ticket thread')),
 ].map(command => command.toJSON());
 
 (async () => {
