@@ -551,6 +551,7 @@ function getUser(data, userId) {
     data.users[userId] = {
       totalPoints: 0,
       weeklyPoints: 0,
+      guildPoints: {},
       lastPlayed: 0,
       dailyCount: 0,
       dailyPoints: 0,
@@ -593,6 +594,7 @@ function getUser(data, userId) {
   missions.completedSets = missions.completedSets || 0;
   const user = data.users[userId];
   if (user.weeklyPoints === undefined) user.weeklyPoints = 0;
+  if (!user.guildPoints) user.guildPoints = {};
   if (user.dailyPoints === undefined) user.dailyPoints = 0;
   user.winStreak = user.winStreak || 0;
   user.bestWinStreak = user.bestWinStreak || 0;
@@ -1364,7 +1366,7 @@ async function handleLeaderboard(interaction) {
 
   const sorted = Object.entries(data.users)
     .filter(([id]) => memberIds.has(id) && !isPermanentlyBanned(data, id, now))
-    .map(([id, user]) => [id, user.guildPoints?.[guildId]?.weekly || user.weeklyPoints || 0])
+    .map(([id, user]) => [id, user.guildPoints?.[guildId]?.weekly || 0])
     .filter(([, pts]) => pts > 0)
     .sort((a, b) => b[1] - a[1])
     .slice(0, 10);
