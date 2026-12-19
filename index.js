@@ -1352,16 +1352,19 @@ async function handleLeaderboard(interaction) {
   const guildId = interaction.guildId;
   const now = new Date();
 
-  let memberIds;
+  let memberIds = new Set();
   try {
-    const guild = await client.guilds.fetch(guildId);
+    const guild = client.guilds.cache.get(guildId) || await client.guilds.fetch(guildId);
     const members = guild.members.cache.size > 0
       ? guild.members.cache
-      : await guild.members.fetch();
+      : await Promise.race([
+          guild.members.fetch(),
+          new Promise((_, reject) => setTimeout(() => reject(new Error('members fetch timeout')), 5000))
+        ]).catch(() => guild.members.cache);
     memberIds = new Set(members.map(member => member.id));
+    console.log(`[Leaderboard] Members found: ${memberIds.size}`);
   } catch (err) {
     console.error('[Leaderboard] members fetch error:', err);
-    memberIds = new Set();
   }
 
   const sorted = Object.entries(data.users)
