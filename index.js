@@ -1,5 +1,5 @@
 require('dotenv').config();
-const { Client, GatewayIntentBits, Events, EmbedBuilder, PermissionFlagsBits, MessageFlags, ChannelType } = require('discord.js');
+const { Client, GatewayIntentBits, Events, EmbedBuilder, PermissionFlagsBits, MessageFlags, ChannelType, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
 const fs = require('fs');
 const cron = require('node-cron');
 const http = require('http');
@@ -76,6 +76,71 @@ const BOX_REWARDS = {
   diamond: { points: [200, 500], boosts: ['2x', '3hints'], boostTurns: 3 },
   wordy: { points: [300, 800], boosts: ['2x', '3hints'], boostTurns: 5, title: 'Wordy Master' }
 };
+const CHALLENGE_WORDS = [
+  'able','acid','aged','also','area','army','away','baby','back','ball',
+  'band','bank','base','bath','bear','beat','been','beer','bell','belt',
+  'best','bird','blow','blue','boat','body','bomb','bond','bone','book',
+  'born','boss','both','bowl','bulk','burn','bush','busy','cake','call',
+  'calm','came','camp','card','care','case','cash','cast','cell','chat',
+  'about','above','actor','admit','adopt','adult','after','again','agent','agree',
+  'ahead','alarm','album','alert','alike','alive','allow','alone','along','alter',
+  'among','anger','angle','angry','apart','apple','apply','arena','argue','arise',
+  'accept','access','accuse','across','action','active','actual','advice','advise','affect',
+  'afford','afraid','agency','agenda','almost','always','amount','animal','annual','answer',
+  'anyone','appeal','appear','around','arrive','artist','assess','assist','assume','attach',
+  'attack','attend','august','author','autumn','avenue','backup','ballot','banana','barrel',
+  'basket','battle','beauty','become','before','behalf','behave','behind','belief','belong',
+  'berlin','better','beyond','bishop','border','bottle','bottom','bought','branch','breath',
+  'bridge','bright','broken','brother','budget','burden','bureau','button','camera','cancer',
+  'candle','canvas','carbon','career','castle','casual','caught','center','chance','change',
+  'charge','cheese','choice','choose','church','circle','client','closed','closer','coffee',
+  'column','combat','coming','common','comply','copper','corner','costly','county','couple',
+  'course','cousin','create','credit','crisis','critic','custom','damage','danger','dealer',
+  'debate','decade','decide','defeat','defend','define','degree','demand','depend','deputy',
+  'desert','design','desire','detail','detect','device','differ','dinner','direct','doctor',
+  'dollar','domain','double','driven','driver','during','easily','editor','effect','effort',
+  'eighth','either','elected','eleven','emerge','empire','employ','enable','ending','energy',
+  'engage','engine','enough','ensure','entire','entity','episode','equity','escape','estate',
+  'ethnic','europe','evolve','exceed','except','excess','excuse','exempt','exists','expert',
+  'export','extend','extent','fabric','facing','factor','failed','fairly','fallen','family',
+  'famous','father','fellow','female','figure','filing','finger','finish','fiscal','flight',
+  'flying','follow','forced','forest','forget','formal','format','former','foster','fought',
+  'fourth','french','friend','future','galaxy','garden','garlic','gather','gender','german',
+  'global','golden','ground','growth','guilty','handed','handle','happen','harbor','hardly',
+  'having','header','health','hearing','heart','height','hidden','holder','honest','impact',
+  'import','income','indeed','injury','inside','intend','intent','invest','island','itself',
+  'jacket','jewish','joseph','junior','killed','labour','latest','latter','launch','lawyer',
+  'leader','league','leaves','legacy','length','lesson','letter','lights','likely','linked',
+  'liquid','listen','little','living','losing','lucent','luxury','mainly','making','manage',
+  'manner','manual','marble','margin','marine','marker','market','master','matter','mature',
+  'medium','member','memory','mental','merely','merger','method','middle','miller','mining',
+  'minute','mirror','mobile','modern','modest','module','moment','morris','mostly','mother',
+  'motion','moving','murder','muscle','museum','mutual','myself','narrow','nation','native',
+  'nature','nearby','nearly','nights','nobody','normal','notice','notion','number','object',
+  'obtain','office','offset','online','option','orange','origin','output','oxford','packed',
+  'palace','parent','partly','patent','people','period','permit','person','phrase','planet',
+  'player','please','plenty','pocket','police','policy','prefer','pretty','prince','prison',
+  'profit','proper','proven','public','pursue','racial','rather','rating','reader','really',
+  'reason','recall','recent','record','reduce','reform','regard','regime','region','relate',
+  'relief','remain','remote','remove','repair','repeat','replace','reply','report','rescue',
+  'resort','result','retail','retain','return','reveal','review','reward','riding','rising',
+  'robust','ruling','safety','salary','sample','saving','saying','scheme','school','screen',
+  'search','season','second','secret','sector','secure','seeing','select','seller','senate',
+  'senior','series','server','settle','severe','sexual','should','signal','silent','silver',
+  'simple','simply','single','sister','slight','smooth','social','solely','sought','source',
+  'soviet','speech','spirit','spoken','spread','spring','square','stable','staff','stage',
+  'stake','stand','start','state','steam','steel','stick','still','stock','stone',
+  'stood','store','storm','story','strip','stuck','study','stuff','style','sugar',
+  'suite','super','sweet','table','taken','taste','taxes','teach','teeth','terry',
+  'texas','thank','theft','their','theme','there','these','thick','thing','think',
+  'third','those','three','threw','throw','tight','times','tired','title','today',
+  'topic','total','touch','tough','tower','track','trade','train','treat','trend',
+  'trial','tried','truck','truly','trust','truth','twice','under','undue','union',
+  'unity','until','upper','upset','urban','usage','usual','valid','value','video',
+  'virus','visit','vital','voice','waste','watch','water','wheel','where','which',
+  'while','white','whole','whose','woman','women','world','worry','worse','worst',
+  'worth','would','wound','write','wrong','wrote','yield','young','youth','zebra'
+];
 const BOX_EMOJIS = { bronze: '🥉', diamond: '💎', wordy: '📖' };
 
 const EVENT_DURATION_DAYS = 20;
@@ -497,6 +562,12 @@ function getUser(data, userId) {
         boxes: { bronze: 0, diamond: 0, wordy: 0 },
         boosts: { '2x': 0, '3hints': 0 },
         titles: []
+      },
+      missions: {
+        tokens: 0,
+        currentSet: 1,
+        stars: 0,
+        completedSets: 0
       }
     };
   }
@@ -507,6 +578,19 @@ function getUser(data, userId) {
       titles: []
     };
   }
+  if (!data.users[userId].missions) {
+    data.users[userId].missions = {
+      tokens: 0,
+      currentSet: 1,
+      stars: 0,
+      completedSets: 0
+    };
+  }
+  const missions = data.users[userId].missions;
+  missions.tokens = missions.tokens || 0;
+  missions.currentSet = missions.currentSet || 1;
+  missions.stars = missions.stars || 0;
+  missions.completedSets = missions.completedSets || 0;
   const user = data.users[userId];
   if (user.weeklyPoints === undefined) user.weeklyPoints = 0;
   if (user.dailyPoints === undefined) user.dailyPoints = 0;
@@ -566,7 +650,25 @@ function rollBox() {
 
 function openBox(user, boxType, guildId) {
   const reward = BOX_REWARDS[boxType];
-  const pts = Math.floor(Math.random() * (reward.points[1] - reward.points[0] + 1)) + reward.points[0];
+  let pts = Math.floor(Math.random() * (reward.points[1] - reward.points[0] + 1)) + reward.points[0];
+  const stars = user.missions?.stars || 0;
+  const bonusChance = Math.min(stars * 2, 60);
+  let bonusMsg = '';
+  if (Math.random() * 100 < bonusChance) {
+    const bonusType = Math.floor(Math.random() * 3);
+    if (bonusType === 0) {
+      const bonusPts = Math.floor(pts * 0.5);
+      pts += bonusPts;
+      bonusMsg = `\n✨ **Bonus Reward:** +${bonusPts} extra points!`;
+    } else if (bonusType === 1) {
+      const boostType = reward.boosts[Math.floor(Math.random() * reward.boosts.length)];
+      user.inventory.boosts[boostType] = (user.inventory.boosts[boostType] || 0) + 1;
+      bonusMsg = `\n✨ **Bonus Reward:** +1 ${boostType} turn!`;
+    } else {
+      user.inventory.boxes.bronze = (user.inventory.boxes.bronze || 0) + 1;
+      bonusMsg = '\n✨ **Bonus Reward:** +1 Bronze Box!';
+    }
+  }
   user.totalPoints += pts;
   user.weeklyPoints += pts;
   if (guildId) {
@@ -584,7 +686,33 @@ function openBox(user, boxType, guildId) {
     title = reward.title;
   }
 
-  return { pts, boostType, boostTurns: reward.boostTurns, title };
+  return { pts, boostType, boostTurns: reward.boostTurns, title, bonusMsg };
+}
+
+function getSetRequirement(setNumber) {
+  if (setNumber >= 30) return 45;
+  return 5 + (setNumber - 1) * 2;
+}
+
+function getSetReward(setNumber) {
+  if (setNumber <= 10) return 'bronze';
+  if (setNumber <= 20) return 'diamond';
+  return 'wordy';
+}
+
+function checkSetCompletion(user) {
+  const m = user.missions;
+  const required = getSetRequirement(m.currentSet);
+  if (m.tokens >= required) {
+    m.tokens -= required;
+    m.completedSets += 1;
+    m.stars = Math.min(m.stars + 1, 30);
+    const reward = getSetReward(m.currentSet);
+    user.inventory.boxes[reward] = (user.inventory.boxes[reward] || 0) + 1;
+    m.currentSet += 1;
+    return { completed: true, reward, stars: m.stars, nextSet: m.currentSet };
+  }
+  return { completed: false };
 }
 
 function createWinterEvent(progressKey = 'winter_holidays') {
@@ -704,6 +832,7 @@ function maskWord(word, hintCount = 2) {
 
 const activeGames = new Map();
 const cooldowns = new Map(); // userId -> { lastPlay, timeout }
+const activeChallenges = new Map(); // userId -> { word, channelId, messageId, timeout, guildSettings }
 
 const client = new Client({
   intents: [
@@ -821,12 +950,69 @@ client.on(Events.MessageCreate, async (message) => {
 });
 
 client.on(Events.InteractionCreate, async (interaction) => {
+  if (interaction.isButton()) {
+    if (!interaction.customId.startsWith('challenge_')) return;
+    const [action, userId] = interaction.customId.split('_').slice(1);
+    if (userId !== interaction.user.id) {
+      return interaction.reply({ content: 'This challenge is not for you.', flags: MessageFlags.Ephemeral });
+    }
+    const challenge = activeChallenges.get(userId);
+    if (!challenge) {
+      return interaction.reply({ content: 'This challenge has expired.', flags: MessageFlags.Ephemeral });
+    }
+
+    if (action === 'accept') {
+      clearTimeout(challenge.timeout);
+      activeChallenges.delete(userId);
+      await interaction.update({ components: [] });
+
+      const { word } = challenge;
+      const masked = maskWord(word, 2);
+      const gameEmbed = new EmbedBuilder()
+        .setTitle('⚡ Challenge Started!')
+        .setDescription(`Guess the **${word.length}-letter** word:\n\n**${masked}**\n\nType your guess in this channel.`)
+        .setColor(0xfbbf24);
+
+      await interaction.followUp({ embeds: [gameEmbed] });
+      const filter = (m) => m.author.id === userId && m.content.length === word.length;
+      const collector = interaction.channel.createMessageCollector({ filter, time: 120000 });
+
+      collector.on('collect', async (m) => {
+        const guess = m.content.trim().toLowerCase();
+        if (guess === word) {
+          collector.stop('correct');
+          const d = loadData();
+          const u = getUser(d, userId);
+          u.missions.tokens += 1;
+          const setResult = checkSetCompletion(u);
+          saveData(d);
+          await m.reply(`✅ Correct! You earned **+1 Word Token**! 🎟️${setResult.completed ? `\n🎉 Set ${setResult.nextSet - 1} completed! You received a ${setResult.reward.charAt(0).toUpperCase() + setResult.reward.slice(1)} Box and 1 Star.` : ''}`);
+          await sendLog(d, `🎯 **${m.author.tag}** completed a challenge — word: \`${word}\`, +1 Token`);
+        } else {
+          await m.reply('❌ Wrong guess. Try again!');
+        }
+      });
+
+      collector.on('end', (collected, reason) => {
+        if (reason === 'time') {
+          interaction.channel.send(`⏰ Challenge timed out. The word was **${word}**.`);
+        }
+      });
+    } else if (action === 'ignore') {
+      clearTimeout(challenge.timeout);
+      activeChallenges.delete(userId);
+      await interaction.update({ components: [] });
+    }
+    return;
+  }
+
   if (!interaction.isChatInputCommand()) return;
   console.log(`[DEBUG] Command: ${interaction.commandName}`);
   try {
     if (interaction.commandName === 'play') await handlePlay(interaction);
     else if (interaction.commandName === 'leaderboard') await handleLeaderboard(interaction);
     else if (interaction.commandName === 'inventory') await handleInventory(interaction);
+    else if (interaction.commandName === 'missions') await handleMissions(interaction);
     else if (interaction.commandName === 'help') await handleHelp(interaction);
     else if (interaction.commandName === 'box') await handleBox(interaction);
     else if (interaction.commandName === 'event') await handleEvent(interaction);
@@ -850,6 +1036,79 @@ client.on(Events.InteractionCreate, async (interaction) => {
     }
   }
 });
+
+async function handleMissions(interaction) {
+  const data = loadData();
+  const user = getUser(data, interaction.user.id);
+  const m = user.missions;
+  const required = getSetRequirement(m.currentSet);
+  const progress = Math.min(m.tokens, required);
+  const barLength = 20;
+  const filled = Math.round((progress / required) * barLength);
+  const bar = '█'.repeat(filled) + '░'.repeat(barLength - filled);
+  const nextReward = getSetReward(m.currentSet);
+  const nextRewardName = nextReward.charAt(0).toUpperCase() + nextReward.slice(1);
+
+  const embed = new EmbedBuilder()
+    .setTitle('🎯 Missions & Word Tokens')
+    .setColor(0xa78bfa)
+    .addFields(
+      { name: '🎟️ Word Tokens', value: `**${m.tokens}**`, inline: true },
+      { name: '⭐ Stars', value: `**${m.stars}** / 30`, inline: true },
+      { name: '📦 Completed Sets', value: `**${m.completedSets}**`, inline: true },
+      { name: `📊 Set ${m.currentSet} Progress`, value: `\`${bar}\`\n${progress} / ${required} tokens`, inline: false },
+      { name: '🎁 Next Set Reward', value: `${nextRewardName} Box + ⭐ 1 Star`, inline: false },
+      { name: '💡 Bonus Chance', value: `${Math.min(m.stars * 2, 60)}% for bonus rewards when opening boxes`, inline: false }
+    )
+    .setFooter({ text: 'Complete challenges to earn Word Tokens!' });
+
+  await interaction.reply({ embeds: [embed], flags: MessageFlags.Ephemeral });
+}
+
+async function startChallenge(interaction, guildSettings) {
+  let word;
+  let attempts = 0;
+  do {
+    word = CHALLENGE_WORDS[Math.floor(Math.random() * CHALLENGE_WORDS.length)];
+    attempts++;
+  } while (WORDS.includes(word) && attempts < 50);
+
+  if (WORDS.includes(word)) return;
+
+  const embed = new EmbedBuilder()
+    .setTitle('⚡ Challenge Appeared!')
+    .setDescription(`A wild word appears: **${word.length} letters**\n\nGuess it correctly to earn **+1 Word Token**!\n\nYou have **60 seconds** to accept.`)
+    .setColor(0xfbbf24)
+    .setFooter({ text: 'Click Accept to start the challenge' });
+
+  const row = new ActionRowBuilder().addComponents(
+    new ButtonBuilder()
+      .setCustomId(`challenge_accept_${interaction.user.id}`)
+      .setLabel('✅ Accept')
+      .setStyle(ButtonStyle.Success),
+    new ButtonBuilder()
+      .setCustomId(`challenge_ignore_${interaction.user.id}`)
+      .setLabel('❌ Ignore')
+      .setStyle(ButtonStyle.Secondary)
+  );
+
+  const msg = await interaction.followUp({ embeds: [embed], components: [row] });
+  const timeout = setTimeout(async () => {
+    activeChallenges.delete(interaction.user.id);
+    try {
+      const m = await interaction.channel.messages.fetch(msg.id);
+      await m.edit({ components: [] });
+    } catch {}
+  }, 60000);
+
+  activeChallenges.set(interaction.user.id, {
+    word,
+    channelId: interaction.channelId,
+    messageId: msg.id,
+    timeout,
+    guildSettings
+  });
+}
 
 async function handlePlay(interaction) {
   const data = loadData();
@@ -1050,6 +1309,9 @@ async function handlePlay(interaction) {
         }
       }
       saveData(d);
+      if (!isTestingNow && Math.random() < 0.10) {
+        setTimeout(() => startChallenge(interaction, guild.settings), 1500);
+      }
       if (!isTestingNow) {
         if (completedStageLog) void sendLog(d, completedStageLog);
         void sendLog(d, `🏆 **${interaction.user.tag}** won a round in **${interaction.guild?.name || 'Unknown server'}** (+${cappedPts} pts).`);
@@ -1176,12 +1438,14 @@ async function handleHelp(interaction) {
       .setTitle('🎮 Cipher — Quick Help')
       .setDescription('Welcome to Cipher! Here is everything you need to get started.')
       .addFields(
-        { name: '🎯 How to Play', value: 'Use `/play` to start a round.\nGuess the hidden word in the channel.\n**First guess = 50 pts** · **Later = 25 pts**', inline: false },
-        { name: '📦 Boxes & Rewards', value: 'Win a round → chance to drop a box.\nUse `/box open` to open your boxes.\nUse `/inventory` to view your items.', inline: false },
-        { name: '⚡ Boosts', value: '**2x** — Doubles points from a winning round.\n**3 Hints** — Reveals 3 letters instead of 2.', inline: false },
-        { name: '🏆 Leaderboard', value: 'Use `/leaderboard` to see the weekly top 10.\nResets every Sunday at 00:00 UTC.', inline: false },
+        { name: '🎯 How to Play', value: 'Use `/play` to start a round.\nGuess the hidden word in the channel.\n**First guess = 50 pts** · **Later = 25 pts**\n\nUse `/play 2x:true` or `/play 3hints:true` to activate boosts.', inline: false },
+        { name: '📦 Boxes & Rewards', value: 'Win a round → chance to drop a box.\nUse `/box open type:<bronze|diamond|wordy>` to open.\nUse `/inventory` to view your items.', inline: false },
+        { name: '🎯 Missions & Word Tokens', value: 'Use `/missions` to view your Word Tokens, current Set, and Stars.\nComplete random challenges to earn **+1 Word Token**.\nComplete Sets to earn boxes and ⭐ Stars (max 30).', inline: false },
+        { name: '⚡ Boosts', value: '**2x** — Doubles points from a winning round.\n**3 Hints** — Reveals 3 letters instead of 2.\nActivate with `/play 2x:true` and/or `/play 3hints:true`.', inline: false },
+        { name: '🏆 Leaderboard', value: 'Use `/leaderboard` to see the weekly top 10 in your server.\nResets every Sunday at 00:00 UTC.', inline: false },
         { name: '🎄 Events', value: 'Use `/event` to view the active seasonal event.\nComplete tasks to earn exclusive rewards.', inline: false },
-        { name: '💡 Tip', value: 'Use `/play 2x:true` to activate a 2x boost for that round.\nUse `/play 3hints:true` to activate a 3-hints boost.', inline: false }
+        { name: '🔔 Notifications', value: 'Use `/notifyme on` to receive daily tips and reminders via DM.\nUse `/notifyme off` to disable.', inline: false },
+        { name: '💡 Tip', value: 'Use `/help topic:<name>` for detailed help on a specific topic.', inline: false }
       )
       .setColor(0x6c7bff)
       .setFooter({ text: 'Cipher · Use /help topic:<name> for more details' });
@@ -1192,11 +1456,11 @@ async function handleHelp(interaction) {
   const topics = {
     play: {
       title: '🎯 How to Play',
-      desc: '**Start a round:** `/play`\n**Guess the word:** Type your guess in the same channel.\n**Scoring:** First guess = 50 pts · Later = 25 pts.\n**Cooldown:** Wait between rounds (default 300s).\n**Daily cap:** Round points stop counting after 500/day.\n\n**Tip:** Use `/play 2x:true` to double points, or `/play 3hints:true` for extra letters.'
+      desc: '**Start a round:** `/play`\n**Guess the word:** Type your guess in the same channel.\n**Scoring:** First guess = 50 pts · Later = 25 pts.\n**Cooldown:** Wait between rounds (default 300s).\n**Daily cap:** Round points stop counting after 500/day.\n\n**Boosts:** `/play 2x:true` (double points) or `/play 3hints:true` (extra letters).\n**Tip:** Use `/help topic:boosts` for more on boosts.'
     },
     boxes: {
       title: '📦 Boxes & Rewards',
-      desc: '**Drop rates:** Bronze 5% · Diamond 3% · Wordy 3%.\n**Bronze:** 50–150 pts + 1-turn boost.\n**Diamond:** 200–500 pts + 3-turn boost.\n**Wordy:** 300–800 pts + 5-turn boost + Wordy Master title.\n\n**Open boxes:** `/box open type:<bronze|diamond|wordy>`\n**View inventory:** `/inventory`'
+      desc: '**Drop rates:** Bronze 5% · Diamond 3% · Wordy 3%.\n**Bronze:** 50–150 pts + 1-turn boost.\n**Diamond:** 200–500 pts + 3-turn boost.\n**Wordy:** 300–800 pts + 5-turn boost + Wordy Master title.\n\n**Open boxes:** `/box open type:<bronze|diamond|wordy>`\n**View inventory:** `/inventory`\n\n**Bonus Rewards:** Stars from Missions increase your chance for extra rewards when opening boxes.'
     },
     boosts: {
       title: '⚡ Boosts',
@@ -1209,10 +1473,26 @@ async function handleHelp(interaction) {
     leaderboard: {
       title: '🏆 Leaderboard',
       desc: '**Weekly leaderboard:** `/leaderboard` shows the top 10 in your server.\n**Resets:** Every Sunday at 00:00 UTC.\n**Weekly champion:** Top player gets a Wordy Box + title.\n**Global leaderboard:** Visit our website for the all-time top 100.'
+    },
+    missions: {
+      title: '🎯 Missions & Word Tokens',
+      desc: '**Word Tokens:** Earned from random challenges that appear after wins (10% chance).\n**Challenges:** Guess a 4/5/6-letter word within 120 seconds.\n**Sets:** Each Set requires a number of Word Tokens (5, 7, 9, ... up to 45).\n**Rewards:** Complete a Set → Box + ⭐ Star.\n**Stars:** Max 30. Each Star increases bonus reward chance by 2% (max 60%).\n**After Set 30:** Each Set requires 45 Tokens for big rewards.\n\n**View progress:** `/missions`'
+    },
+    tickets: {
+      title: '🎫 Support Tickets',
+      desc: '**For support server only.**\n**Open a ticket:** Type your question in the ticket channel.\n**Bot answers:** It tries to answer from FAQ.\n**If no answer:** A staff member will help you soon.\n**Close ticket:** `/ticket close` (inside the thread).\n\n**Configure:** `/ticket #channel on` or `/ticket off` (Manage Server required).'
+    },
+    welcome: {
+      title: '👋 Welcome Messages',
+      desc: '**Enable:** `/welcome on`\n**Set channel:** `/welcome channel #channel`\n**Disable:** `/welcome off`\n\nWhen a new member joins, Cipher sends a welcome message with instructions to play.\n**Requires:** Manage Server permission.'
     }
   };
 
   const t = topics[topic];
+  if (!t) {
+    return interaction.reply({ content: 'Unknown topic. Use `/help` to see available topics.', flags: MessageFlags.Ephemeral });
+  }
+
   const embed = new EmbedBuilder()
     .setTitle(t.title)
     .setDescription(t.desc)
@@ -1271,7 +1551,7 @@ async function handleBox(interaction) {
 
   const embed = new EmbedBuilder()
     .setTitle(`${BOX_EMOJIS[type]} ${type.charAt(0).toUpperCase() + type.slice(1)} Box Opened!`)
-    .setDescription(`You received:\n\n**+${reward.pts} points**\n**${reward.boostType}** x${reward.boostTurns} turns${reward.title ? `\nNew title: **${reward.title}**` : ''}${eventMsg}`)
+    .setDescription(`You received:\n\n**+${reward.pts} points**\n**${reward.boostType}** x${reward.boostTurns} turns${reward.title ? `\nNew title: **${reward.title}**` : ''}${reward.bonusMsg || ''}${eventMsg}`)
     .setColor(type === 'bronze' ? 0xcd7f32 : type === 'diamond' ? 0x38bdf8 : 0x8b5cf6);
 
   return interaction.reply({ embeds: [embed] });

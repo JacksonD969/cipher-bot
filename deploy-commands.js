@@ -17,6 +17,9 @@ const commands = [
     .setName('inventory')
     .setDescription('View your Cipher inventory, boosts, and titles'),
   new SlashCommandBuilder()
+    .setName('missions')
+    .setDescription('View your Word Tokens, current Set, and Stars'),
+  new SlashCommandBuilder()
     .setName('help')
     .setDescription('Learn how to play Cipher')
     .addStringOption(opt =>
@@ -26,7 +29,10 @@ const commands = [
           { name: 'Boxes & Rewards', value: 'boxes' },
           { name: 'Boosts', value: 'boosts' },
           { name: 'Events', value: 'events' },
-          { name: 'Leaderboard', value: 'leaderboard' }
+          { name: 'Leaderboard', value: 'leaderboard' },
+          { name: 'Missions & Tokens', value: 'missions' },
+          { name: 'Tickets', value: 'tickets' },
+          { name: 'Welcome Messages', value: 'welcome' }
         )),
   new SlashCommandBuilder()
     .setName('box')
