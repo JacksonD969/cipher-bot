@@ -17,6 +17,14 @@ const commands = [
     .setName('inventory')
     .setDescription('View your Cipher inventory, boosts, and titles'),
   new SlashCommandBuilder()
+    .setName('title')
+    .setDescription('Manage your equipped title')
+    .addSubcommand(sub =>
+      sub.setName('change').setDescription('Choose which title to display')
+        .addStringOption(opt => opt.setName('title').setDescription('Title to equip (or None)').setRequired(true).setAutocomplete(true)))
+    .addSubcommand(sub =>
+      sub.setName('list').setDescription('List all your unlocked titles')),
+  new SlashCommandBuilder()
     .setName('missions')
     .setDescription('View your daily missions and streak'),
   new SlashCommandBuilder()
@@ -31,6 +39,7 @@ const commands = [
           { name: 'Events', value: 'events' },
           { name: 'Leaderboard', value: 'leaderboard' },
           { name: 'Daily Missions', value: 'missions' },
+          { name: 'Level & XP', value: 'level' },
           { name: 'Tickets', value: 'tickets' },
           { name: 'Welcome Messages', value: 'welcome' }
         )),

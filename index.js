@@ -519,6 +519,7 @@ function getUser(data, userId) {
       winStreak: 0,
       bestWinStreak: 0,
       lastDailyReset: new Date().toISOString().slice(0, 10),
+      level: { xp: 0, level: 1, totalXp: 0 },
       inventory: {
         boxes: { bronze: 0, diamond: 0, wordy: 0 },
         boosts: { '2x': 0, '3hints': 0 },
@@ -559,6 +560,12 @@ function getUser(data, userId) {
   delete missions.stars;
   delete missions.completedSets;
   const user = data.users[userId];
+  if (!user.level || typeof user.level !== 'object' || Array.isArray(user.level)) {
+    user.level = { xp: 0, level: 1, totalXp: 0 };
+  }
+  user.level.xp = user.level.xp || 0;
+  user.level.level = user.level.level || 1;
+  user.level.totalXp = user.level.totalXp || 0;
   if (user.weeklyPoints === undefined) user.weeklyPoints = 0;
   if (!user.guildPoints) user.guildPoints = {};
   if (user.dailyPoints === undefined) user.dailyPoints = 0;
@@ -567,6 +574,7 @@ function getUser(data, userId) {
   if (!user.inventory.boxes) user.inventory.boxes = { bronze: 0, diamond: 0, wordy: 0 };
   if (!user.inventory.boosts) user.inventory.boosts = { '2x': 0, '3hints': 0 };
   if (!Array.isArray(user.inventory.titles)) user.inventory.titles = [];
+  if (user.inventory.selectedTitle === undefined) user.inventory.selectedTitle = null;
   for (const box of ['bronze', 'diamond', 'wordy']) {
     if (user.inventory.boxes[box] === undefined) user.inventory.boxes[box] = 0;
   }
@@ -582,6 +590,76 @@ function getUserGuildPoints(user, guildId) {
     user.guildPoints[guildId] = { weekly: 0, total: 0 };
   }
   return user.guildPoints[guildId];
+}
+
+function addXp(user, amount) {
+  if (!user.level) user.level = { xp: 0, level: 1, totalXp: 0 };
+  user.level.xp += amount;
+  user.level.totalXp += amount;
+
+  let leveledUp = false;
+  let newLevel = user.level.level;
+  while (user.level.xp >= newLevel * 100) {
+    user.level.xp -= newLevel * 100;
+    newLevel += 1;
+    leveledUp = true;
+  }
+  user.level.level = newLevel;
+
+  return leveledUp ? { leveledUp: true, newLevel } : { leveledUp: false };
+}
+
+function getLevelReward(level) {
+  const rewards = {
+    2: { points: 100, box: 'bronze' },
+    3: { points: 150, boosts: 1 },
+    5: { points: 300, box: 'diamond' },
+    10: { points: 500, box: 'wordy', title: 'Level 10' },
+    15: { points: 750, boosts: 2 },
+    20: { points: 1000, box: 'wordy', title: 'Level 20' },
+    25: { points: 1500, boosts: 3 },
+    30: { points: 2000, box: 'wordy', title: 'Level 30' },
+    40: { points: 3000, title: 'Level 40' },
+    50: { points: 5000, box: 'wordy', title: 'Level 50' },
+    75: { points: 7500, title: 'Level 75' },
+    100: { points: 10000, box: 'wordy', title: 'Level 100' }
+  };
+  if (rewards[level]) return rewards[level];
+  return { points: 50 * level };
+}
+
+function applyLevelReward(user, level, guildId) {
+  const reward = getLevelReward(level);
+  if (reward.points) {
+    user.totalPoints += reward.points;
+    user.weeklyPoints += reward.points;
+    if (guildId) {
+      const gp = getUserGuildPoints(user, guildId);
+      gp.weekly += reward.points;
+      gp.total += reward.points;
+    }
+  }
+  if (reward.box) {
+    user.inventory.boxes[reward.box] = (user.inventory.boxes[reward.box] || 0) + 1;
+  }
+  if (reward.boosts) {
+    const boostType = Math.random() < 0.5 ? '2x' : '3hints';
+    user.inventory.boosts[boostType] = (user.inventory.boosts[boostType] || 0) + reward.boosts;
+  }
+  if (reward.title && !user.inventory.titles.includes(reward.title)) {
+    user.inventory.titles.push(reward.title);
+  }
+  return reward;
+}
+
+function formatLevelUpMessage(level, reward) {
+  const rewardParts = [];
+  if (reward.points) rewardParts.push(`${reward.points} pts`);
+  if (reward.box) rewardParts.push(`${reward.box.charAt(0).toUpperCase() + reward.box.slice(1)} Box`);
+  if (reward.boosts) rewardParts.push(`${reward.boosts} boost(s)`);
+  if (reward.title) rewardParts.push(`**${reward.title}** title`);
+
+  return `\n\n🎉 **Level Up!** You reached **Level ${level}**!\nReward: ${rewardParts.join(' + ')}`;
 }
 
 function getGuildPoints(data, userId, guildId) {
@@ -967,12 +1045,29 @@ client.on(Events.MessageCreate, async (message) => {
 });
 
 client.on(Events.InteractionCreate, async (interaction) => {
+  if (interaction.isAutocomplete()) {
+    if (interaction.commandName === 'title') {
+      try {
+        const data = loadData();
+        const user = getUser(data, interaction.user.id);
+        const titles = ['None', ...user.inventory.titles];
+        const focused = interaction.options.getFocused().toLowerCase();
+        const filtered = titles.filter(title => title.toLowerCase().includes(focused)).slice(0, 25);
+        await interaction.respond(filtered.map(title => ({ name: title, value: title })));
+      } catch (error) {
+        console.error('[Title] Autocomplete failed:', error);
+      }
+    }
+    return;
+  }
+
   if (!interaction.isChatInputCommand()) return;
   console.log(`[DEBUG] Command: ${interaction.commandName}`);
   try {
     if (interaction.commandName === 'play') await handlePlay(interaction);
     else if (interaction.commandName === 'leaderboard') await handleLeaderboard(interaction);
     else if (interaction.commandName === 'inventory') await handleInventory(interaction);
+    else if (interaction.commandName === 'title') await handleTitle(interaction);
     else if (interaction.commandName === 'missions') await handleMissions(interaction);
     else if (interaction.commandName === 'help') await handleHelp(interaction);
     else if (interaction.commandName === 'box') await handleBox(interaction);
@@ -1010,6 +1105,8 @@ async function handleMissions(interaction) {
     return `${mark} ${task.desc} (${task.progress}/${task.target}) — **${task.reward} pts**`;
   });
   const streak = user.missions.streak;
+  const lvl = user.level;
+  const xpNeeded = lvl.level * 100;
   const nextReward = STREAK_REWARDS.find(reward => streak + 1 >= reward.min && streak + 1 <= reward.max)
     || STREAK_REWARDS[STREAK_REWARDS.length - 1];
 
@@ -1019,6 +1116,7 @@ async function handleMissions(interaction) {
     .setDescription(`📅 **Today's Missions:**\n${taskLines.join('\n')}`)
     .addFields(
       { name: '🔥 Streak', value: `**${streak}** days (best: ${user.missions.bestStreak})`, inline: true },
+      { name: '⭐ Level', value: `**Level ${lvl.level}** — ${lvl.xp}/${xpNeeded} XP`, inline: true },
       { name: '🎁 Next Daily Reward', value: `${nextReward.points} pts + ${nextReward.box.charAt(0).toUpperCase() + nextReward.box.slice(1)} Box${nextReward.boosts > 0 ? ` + ${nextReward.boosts} boost(s)` : ''}`, inline: false }
     )
     .setFooter({ text: 'Complete all 3 missions to claim your daily reward and keep your streak!' });
@@ -1142,6 +1240,14 @@ async function handlePlay(interaction) {
   const showHelpHint = (user.gamesPlayed || 0) < 3;
   user.dailyCount += 1;
   user.gamesPlayed = (user.gamesPlayed || 0) + 1;
+  let startLevelMsg = '';
+  if (!isTestingAtStart) {
+    const startXp = addXp(user, 10);
+    if (startXp.leveledUp) {
+      const reward = applyLevelReward(user, startXp.newLevel, guildId);
+      startLevelMsg = formatLevelUpMessage(startXp.newLevel, reward);
+    }
+  }
   let dailyMissionStartMsg = '';
   if (!isTestingAtStart) {
     const missionResult = updateDailyMissions(user, {
@@ -1168,7 +1274,7 @@ async function handlePlay(interaction) {
 
   const embed = new EmbedBuilder()
     .setTitle(`${EMOJIS.play} Cipher`)
-    .setDescription(`Guess the word: **${masked}**\n\nType your guess in this channel.${showHelpHint ? '\n\n💡 New here? Type `/help` to learn how to play.' : ''}${overCap ? '\n\n⚠️ You have reached today\'s points cap. You can still play for event tasks, but points won\'t be counted until tomorrow.' : ''}${boostText}${eventStartMsg}${dailyMissionStartMsg}`)
+    .setDescription(`Guess the word: **${masked}**\n\nType your guess in this channel.${showHelpHint ? '\n\n💡 New here? Type `/help` to learn how to play.' : ''}${overCap ? '\n\n⚠️ You have reached today\'s points cap. You can still play for event tasks, but points won\'t be counted until tomorrow.' : ''}${boostText}${eventStartMsg}${dailyMissionStartMsg}${startLevelMsg}`)
     .setColor(0x5865F2)
     .setFooter({ text: `First guess = ${guild.settings.pointsFirst} pts | Later = ${guild.settings.pointsLater} pts` });
 
@@ -1196,6 +1302,7 @@ async function handlePlay(interaction) {
       if (use2x) finalPts *= 2;
       const cappedPts = overCap ? 0 : finalPts;
       let dailyMissionWinMsg = '';
+      let levelMsg = '';
 
       if (!isTestingNow) {
         u.totalPoints += cappedPts;
@@ -1213,6 +1320,14 @@ async function handlePlay(interaction) {
           winStreak: u.winStreak
         }, guildId);
         dailyMissionWinMsg = formatDailyMissionResult(missionResult);
+
+        let xpGained = 25;
+        if (game.attempts === 1) xpGained += 15;
+        const xpResult = addXp(u, xpGained);
+        if (xpResult.leveledUp) {
+          const reward = applyLevelReward(u, xpResult.newLevel, guildId);
+          levelMsg = formatLevelUpMessage(xpResult.newLevel, reward);
+        }
       }
 
       let boxMsg = '';
@@ -1256,7 +1371,7 @@ async function handlePlay(interaction) {
 
       const winEmbed = new EmbedBuilder()
         .setTitle(`${EMOJIS.win} Correct!`)
-        .setDescription(`The word was **${word}**.\n${isTestingNow ? '🧪 Testing mode — no points saved.' : overCap ? '⚠️ Daily points cap reached — **0 points** counted. You can still play for event tasks.' : `You earned **${finalPts}** points.${use2x ? ' (2x boost applied)' : ''}`}${boxMsg}${dailyMissionWinMsg}${eventMsg}`)
+        .setDescription(`The word was **${word}**.\n${isTestingNow ? '🧪 Testing mode — no points saved.' : overCap ? '⚠️ Daily points cap reached — **0 points** counted. You can still play for event tasks.' : `You earned **${finalPts}** points.${use2x ? ' (2x boost applied)' : ''}`}${boxMsg}${dailyMissionWinMsg}${levelMsg}${eventMsg}`)
         .setColor(0x57F287);
       await msg.reply({ embeds: [winEmbed] });
     } else {
@@ -1317,10 +1432,12 @@ async function handleLeaderboard(interaction) {
   }
 
   const lines = sorted.map(([id, pts], i) => {
+    const title = data.users[id]?.inventory?.selectedTitle;
     const teamRole = data.teamMembers?.[id];
     const badge = teamRole && TEAM_ROLES[teamRole] ? `${TEAM_ROLES[teamRole].emoji} ` : '';
     const roleText = teamRole && TEAM_ROLES[teamRole] ? ` *(${TEAM_ROLES[teamRole].name})*` : '';
-    return `${i + 1}. ${badge}<@${id}>${roleText} — **${pts}** points`;
+    const titleText = title ? ` *(${title})*` : '';
+    return `${i + 1}. ${badge}<@${id}>${roleText}${titleText} — **${pts}** points`;
   });
   const embed = new EmbedBuilder()
     .setTitle(`${EMOJIS.leaderboard} Cipher Weekly Leaderboard`)
@@ -1336,6 +1453,10 @@ async function handleInventory(interaction) {
   const user = getUser(data, interaction.user.id);
   const inv = user.inventory;
   const gp = user.guildPoints?.[interaction.guildId] || { weekly: 0, total: 0 };
+  const lvl = user.level;
+  const xpNeeded = lvl.level * 100;
+  const filledXp = Math.min(10, Math.max(0, Math.round((lvl.xp / xpNeeded) * 10)));
+  const xpBar = '█'.repeat(filledXp) + '░'.repeat(10 - filledXp);
 
   const embed = new EmbedBuilder()
     .setTitle('🎒 Your Inventory')
@@ -1345,6 +1466,11 @@ async function handleInventory(interaction) {
       {
         name: '📊 Points',
         value: `**Total:** ${user.totalPoints}\n**This Server:** ${gp.total}\n**Weekly:** ${gp.weekly}\n**Daily:** ${user.dailyPoints || 0} / ${DAILY_POINTS_CAP}`,
+        inline: true
+      },
+      {
+        name: '⭐ Level',
+        value: `**Level:** ${lvl.level}\n**XP:** ${lvl.xp} / ${xpNeeded}\n\`${xpBar}\`\n**Total XP:** ${lvl.totalXp}`,
         inline: true
       },
       {
@@ -1363,8 +1489,8 @@ async function handleInventory(interaction) {
         inline: true
       },
       {
-        name: '🏅 Titles',
-        value: inv.titles.length > 0 ? inv.titles.map(t => `• ${t}`).join('\n') : 'None yet',
+        name: '🏅 Title',
+        value: inv.selectedTitle ? `**${inv.selectedTitle}**` : 'None',
         inline: true
       },
       {
@@ -1378,6 +1504,39 @@ async function handleInventory(interaction) {
   await interaction.reply({ embeds: [embed], flags: MessageFlags.Ephemeral });
 }
 
+async function handleTitle(interaction) {
+  const data = loadData();
+  const user = getUser(data, interaction.user.id);
+  const sub = interaction.options.getSubcommand();
+
+  if (sub === 'list') {
+    if (user.inventory.titles.length === 0) {
+      return interaction.reply({ content: 'You have no titles yet.', flags: MessageFlags.Ephemeral });
+    }
+    const lines = user.inventory.titles.map(title => `• ${title}${title === user.inventory.selectedTitle ? ' *(equipped)*' : ''}`);
+    const embed = new EmbedBuilder()
+      .setTitle('🏅 Your Titles')
+      .setDescription(lines.join('\n'))
+      .setColor(0x6c7bff);
+    return interaction.reply({ embeds: [embed], flags: MessageFlags.Ephemeral });
+  }
+
+  if (sub === 'change') {
+    const chosen = interaction.options.getString('title');
+    if (chosen === 'None') {
+      user.inventory.selectedTitle = null;
+      saveData(data);
+      return interaction.reply({ content: 'Title unequipped.', flags: MessageFlags.Ephemeral });
+    }
+    if (!user.inventory.titles.includes(chosen)) {
+      return interaction.reply({ content: 'You don\'t own that title.', flags: MessageFlags.Ephemeral });
+    }
+    user.inventory.selectedTitle = chosen;
+    saveData(data);
+    return interaction.reply({ content: `Equipped title: **${chosen}**`, flags: MessageFlags.Ephemeral });
+  }
+}
+
 async function handleHelp(interaction) {
   const topic = interaction.options.getString('topic');
 
@@ -1389,6 +1548,7 @@ async function handleHelp(interaction) {
         { name: '🎯 How to Play', value: 'Use `/play` to start a round.\nGuess the hidden word in the channel.\n**First guess = 50 pts** · **Later = 25 pts**\n\nUse `/play 2x:true` or `/play 3hints:true` to activate boosts.', inline: false },
         { name: '📦 Boxes & Rewards', value: 'Win a round → chance to drop a box.\nUse `/box open type:<bronze|diamond|wordy>` to open.\nUse `/inventory` to view your items.', inline: false },
         { name: '🎯 Daily Missions', value: 'Use `/missions` to view three daily tasks and your completion streak.\nComplete all three missions to earn a streak reward.', inline: false },
+        { name: '⭐ Level & XP', value: 'Earn XP by starting and winning rounds. Level up to earn points, boxes, boosts, or titles. View progress with `/inventory`.', inline: false },
         { name: '⚡ Boosts', value: '**2x** — Doubles points from a winning round.\n**3 Hints** — Reveals 3 letters instead of 2.\nActivate with `/play 2x:true` and/or `/play 3hints:true`.', inline: false },
         { name: '🏆 Leaderboard', value: 'Use `/leaderboard` to see the weekly top 10 in your server.\nResets every Sunday at 00:00 UTC.', inline: false },
         { name: '🎄 Events', value: 'Use `/event` to view the active seasonal event.\nComplete tasks to earn exclusive rewards.', inline: false },
@@ -1423,8 +1583,12 @@ async function handleHelp(interaction) {
       desc: '**Weekly leaderboard:** `/leaderboard` shows the top 10 in your server.\n**Resets:** Every Sunday at 00:00 UTC.\n**Weekly champion:** Top player gets a Wordy Box + title.\n**Global leaderboard:** Visit our website for the all-time top 100.'
     },
     missions: {
-      title: '🎯 Daily Missions',
-      desc: 'Complete three randomly selected missions each day. Tasks include playing or winning rounds, using boosts, opening boxes, and collecting points.\n\nComplete all three missions to increase your daily streak and earn a points, box, and sometimes boost reward.\n\n**View progress:** `/missions`'
+      title: '🎯 Daily Missions & Streak',
+      desc: '**Daily Missions:** 3 random missions every day.\n**Rewards:** Each mission gives points. Complete all 3 for a daily reward.\n**Streak:** Complete all 3 missions on consecutive days to increase your streak and get bigger rewards.\n**Streak resets** if you miss a day.\n\n**View missions:** `/missions`\n**Level & XP:** Earn XP from playing rounds. Level up for small rewards.'
+    },
+    level: {
+      title: '⭐ Level & XP',
+      desc: '**XP:** Earned from playing rounds (`/play`).\n**Level:** Increases when you collect enough XP.\n**Rewards:** Each level gives a small reward (points, boxes, boosts, titles).\n**View level:** `/inventory`\n\n**XP sources:** Play a round (+10), win (+25), first-guess win (+15 extra).'
     },
     tickets: {
       title: '🎫 Support Tickets',
