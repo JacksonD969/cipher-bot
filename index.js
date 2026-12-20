@@ -13,6 +13,11 @@ const EMOJIS = {
   leaderboard: '<:cipher_leaderboard:1580687286734036992>',
   logo: '<:cipher_logo:1580687288818733236>'
 };
+const TEAM_ROLES = {
+  owner: { name: 'Owner', emoji: '👑' },
+  designer: { name: 'Designer', emoji: '🎨' },
+  tester: { name: 'Tester', emoji: '🧪' }
+};
 function isBotDev(userId) {
   const data = loadData();
   return BOT_DEVS.includes(userId) || data.botDevs.includes(userId);
@@ -485,7 +490,8 @@ function loadData() {
       weekly: { lastReset: null, leader: null },
       dmEnabled: [],
       welcome: { enabled: false, channel: null },
-      ticket: { enabled: false, channel: null }
+      ticket: { enabled: false, channel: null },
+      teamMembers: {}
     };
     fs.writeFileSync(DATA_FILE, JSON.stringify(initial, null, 2));
     return initial;
@@ -498,6 +504,7 @@ function loadData() {
     if (!Array.isArray(data.dmEnabled)) data.dmEnabled = [];
     if (!data.welcome || typeof data.welcome !== 'object') data.welcome = { enabled: false, channel: null };
     if (!data.ticket || typeof data.ticket !== 'object') data.ticket = { enabled: false, channel: null };
+    if (!data.teamMembers || typeof data.teamMembers !== 'object' || Array.isArray(data.teamMembers)) data.teamMembers = {};
     return data;
   } catch {
     return {
@@ -509,7 +516,8 @@ function loadData() {
       weekly: { lastReset: null, leader: null },
       dmEnabled: [],
       welcome: { enabled: false, channel: null },
-      ticket: { enabled: false, channel: null }
+      ticket: { enabled: false, channel: null },
+      teamMembers: {}
     };
   }
 }
@@ -1381,7 +1389,12 @@ async function handleLeaderboard(interaction) {
     return interaction.editReply({ content: 'No scores yet this week in this server.' });
   }
 
-  const lines = sorted.map(([id, pts], i) => `${i + 1}. <@${id}> — **${pts}** points`);
+  const lines = sorted.map(([id, pts], i) => {
+    const teamRole = data.teamMembers?.[id];
+    const badge = teamRole && TEAM_ROLES[teamRole] ? `${TEAM_ROLES[teamRole].emoji} ` : '';
+    const roleText = teamRole && TEAM_ROLES[teamRole] ? ` *(${TEAM_ROLES[teamRole].name})*` : '';
+    return `${i + 1}. ${badge}<@${id}>${roleText} — **${pts}** points`;
+  });
   const embed = new EmbedBuilder()
     .setTitle(`${EMOJIS.leaderboard} Cipher Weekly Leaderboard`)
     .setDescription(lines.join('\n'))
@@ -2001,6 +2014,27 @@ async function handleBot(interaction) {
     saveData(data);
     await sendLog(data, `✅ **${interaction.user.tag}** unbanned **${target.tag}**.`);
     return interaction.editReply({ content: `Unbanned ${target}.` });
+  }
+
+  if (sub === 'team') {
+    const data = loadData();
+    const target = interaction.options.getUser('user');
+    const role = interaction.options.getString('role');
+
+    if (role === 'remove') {
+      if (!data.teamMembers[target.id]) {
+        return interaction.editReply({ content: `${target} is not a team member.` });
+      }
+      delete data.teamMembers[target.id];
+      saveData(data);
+      await sendLog(data, `👥 **${interaction.user.tag}** removed **${target.tag}** from the team.`);
+      return interaction.editReply({ content: `Removed ${target} from the team.` });
+    }
+
+    data.teamMembers[target.id] = role;
+    saveData(data);
+    await sendLog(data, `👥 **${interaction.user.tag}** assigned **${target.tag}** as **${TEAM_ROLES[role].name}**.`);
+    return interaction.editReply({ content: `Assigned ${target} as ${TEAM_ROLES[role].name}.` });
   }
 
   if (sub === 'stats') {

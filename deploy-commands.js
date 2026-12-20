@@ -113,7 +113,17 @@ const commands = [
     .addSubcommand(sub =>
       sub.setName('logs').setDescription('Set the log channel for player logs')
         .addChannelOption(opt => opt.setName('channel').setDescription('Log channel').setRequired(true)
-          .addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement))),
+          .addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement)))
+    .addSubcommand(sub =>
+      sub.setName('team').setDescription('Assign a team role to a user')
+        .addUserOption(opt => opt.setName('user').setDescription('User to assign').setRequired(true))
+        .addStringOption(opt => opt.setName('role').setDescription('Team role').setRequired(true)
+          .addChoices(
+            { name: 'Owner', value: 'owner' },
+            { name: 'Designer', value: 'designer' },
+            { name: 'Tester', value: 'tester' },
+            { name: 'Remove', value: 'remove' }
+          ))),
   new SlashCommandBuilder()
     .setName('fakeban')
     .setDescription('Send a clearly labeled fake ban message for testing')
