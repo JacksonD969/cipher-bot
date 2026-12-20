@@ -1,5 +1,5 @@
 require('dotenv').config();
-const { Client, GatewayIntentBits, Events, EmbedBuilder, PermissionFlagsBits, MessageFlags, ChannelType, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
+const { Client, GatewayIntentBits, Events, EmbedBuilder, PermissionFlagsBits, MessageFlags, ChannelType } = require('discord.js');
 const fs = require('fs');
 const cron = require('node-cron');
 const http = require('http');
@@ -81,70 +81,22 @@ const BOX_REWARDS = {
   diamond: { points: [200, 500], boosts: ['2x', '3hints'], boostTurns: 3 },
   wordy: { points: [300, 800], boosts: ['2x', '3hints'], boostTurns: 5, title: 'Wordy Master' }
 };
-const CHALLENGE_WORDS = [
-  'able','acid','aged','also','area','army','away','baby','back','ball',
-  'band','bank','base','bath','bear','beat','been','beer','bell','belt',
-  'best','bird','blow','blue','boat','body','bomb','bond','bone','book',
-  'born','boss','both','bowl','bulk','burn','bush','busy','cake','call',
-  'calm','came','camp','card','care','case','cash','cast','cell','chat',
-  'about','above','actor','admit','adopt','adult','after','again','agent','agree',
-  'ahead','alarm','album','alert','alike','alive','allow','alone','along','alter',
-  'among','anger','angle','angry','apart','apple','apply','arena','argue','arise',
-  'accept','access','accuse','across','action','active','actual','advice','advise','affect',
-  'afford','afraid','agency','agenda','almost','always','amount','animal','annual','answer',
-  'anyone','appeal','appear','around','arrive','artist','assess','assist','assume','attach',
-  'attack','attend','august','author','autumn','avenue','backup','ballot','banana','barrel',
-  'basket','battle','beauty','become','before','behalf','behave','behind','belief','belong',
-  'berlin','better','beyond','bishop','border','bottle','bottom','bought','branch','breath',
-  'bridge','bright','broken','brother','budget','burden','bureau','button','camera','cancer',
-  'candle','canvas','carbon','career','castle','casual','caught','center','chance','change',
-  'charge','cheese','choice','choose','church','circle','client','closed','closer','coffee',
-  'column','combat','coming','common','comply','copper','corner','costly','county','couple',
-  'course','cousin','create','credit','crisis','critic','custom','damage','danger','dealer',
-  'debate','decade','decide','defeat','defend','define','degree','demand','depend','deputy',
-  'desert','design','desire','detail','detect','device','differ','dinner','direct','doctor',
-  'dollar','domain','double','driven','driver','during','easily','editor','effect','effort',
-  'eighth','either','elected','eleven','emerge','empire','employ','enable','ending','energy',
-  'engage','engine','enough','ensure','entire','entity','episode','equity','escape','estate',
-  'ethnic','europe','evolve','exceed','except','excess','excuse','exempt','exists','expert',
-  'export','extend','extent','fabric','facing','factor','failed','fairly','fallen','family',
-  'famous','father','fellow','female','figure','filing','finger','finish','fiscal','flight',
-  'flying','follow','forced','forest','forget','formal','format','former','foster','fought',
-  'fourth','french','friend','future','galaxy','garden','garlic','gather','gender','german',
-  'global','golden','ground','growth','guilty','handed','handle','happen','harbor','hardly',
-  'having','header','health','hearing','heart','height','hidden','holder','honest','impact',
-  'import','income','indeed','injury','inside','intend','intent','invest','island','itself',
-  'jacket','jewish','joseph','junior','killed','labour','latest','latter','launch','lawyer',
-  'leader','league','leaves','legacy','length','lesson','letter','lights','likely','linked',
-  'liquid','listen','little','living','losing','lucent','luxury','mainly','making','manage',
-  'manner','manual','marble','margin','marine','marker','market','master','matter','mature',
-  'medium','member','memory','mental','merely','merger','method','middle','miller','mining',
-  'minute','mirror','mobile','modern','modest','module','moment','morris','mostly','mother',
-  'motion','moving','murder','muscle','museum','mutual','myself','narrow','nation','native',
-  'nature','nearby','nearly','nights','nobody','normal','notice','notion','number','object',
-  'obtain','office','offset','online','option','orange','origin','output','oxford','packed',
-  'palace','parent','partly','patent','people','period','permit','person','phrase','planet',
-  'player','please','plenty','pocket','police','policy','prefer','pretty','prince','prison',
-  'profit','proper','proven','public','pursue','racial','rather','rating','reader','really',
-  'reason','recall','recent','record','reduce','reform','regard','regime','region','relate',
-  'relief','remain','remote','remove','repair','repeat','replace','reply','report','rescue',
-  'resort','result','retail','retain','return','reveal','review','reward','riding','rising',
-  'robust','ruling','safety','salary','sample','saving','saying','scheme','school','screen',
-  'search','season','second','secret','sector','secure','seeing','select','seller','senate',
-  'senior','series','server','settle','severe','sexual','should','signal','silent','silver',
-  'simple','simply','single','sister','slight','smooth','social','solely','sought','source',
-  'soviet','speech','spirit','spoken','spread','spring','square','stable','staff','stage',
-  'stake','stand','start','state','steam','steel','stick','still','stock','stone',
-  'stood','store','storm','story','strip','stuck','study','stuff','style','sugar',
-  'suite','super','sweet','table','taken','taste','taxes','teach','teeth','terry',
-  'texas','thank','theft','their','theme','there','these','thick','thing','think',
-  'third','those','three','threw','throw','tight','times','tired','title','today',
-  'topic','total','touch','tough','tower','track','trade','train','treat','trend',
-  'trial','tried','truck','truly','trust','truth','twice','under','undue','union',
-  'unity','until','upper','upset','urban','usage','usual','valid','value','video',
-  'virus','visit','vital','voice','waste','watch','water','wheel','where','which',
-  'while','white','whole','whose','woman','women','world','worry','worse','worst',
-  'worth','would','wound','write','wrong','wrote','yield','young','youth','zebra'
+const DAILY_MISSION_POOL = [
+  { id: 'play_3', desc: 'Play 3 games', type: 'plays', target: 3, reward: 50 },
+  { id: 'win_2', desc: 'Win 2 games', type: 'wins', target: 2, reward: 75 },
+  { id: 'first_guess_1', desc: 'Win 1 game on the first guess', type: 'firstGuessWins', target: 1, reward: 100 },
+  { id: 'open_1', desc: 'Open 1 box', type: 'boxesOpened', target: 1, reward: 50 },
+  { id: 'use_boost_1', desc: 'Use a boost once', type: 'boostsUsed', target: 1, reward: 50 },
+  { id: 'collect_200', desc: 'Collect 200 points', type: 'points', target: 200, reward: 75 },
+  { id: 'win_streak_2', desc: 'Win 2 games in a row', type: 'winStreak', target: 2, reward: 100 }
+];
+
+const STREAK_REWARDS = [
+  { min: 1, max: 3, box: 'bronze', points: 100, boosts: 0 },
+  { min: 4, max: 7, box: 'bronze', points: 200, boosts: 1 },
+  { min: 8, max: 14, box: 'diamond', points: 300, boosts: 1 },
+  { min: 15, max: 29, box: 'diamond', points: 500, boosts: 2 },
+  { min: 30, max: Infinity, box: 'wordy', points: 800, boosts: 2 }
 ];
 const BOX_EMOJIS = { bronze: '🥉', diamond: '💎', wordy: '📖' };
 
@@ -573,10 +525,9 @@ function getUser(data, userId) {
         titles: []
       },
       missions: {
-        tokens: 0,
-        currentSet: 1,
-        stars: 0,
-        completedSets: 0
+        daily: { date: null, tasks: [], allCompleted: false, rewardClaimed: false },
+        streak: 0,
+        bestStreak: 0
       }
     };
   }
@@ -587,19 +538,26 @@ function getUser(data, userId) {
       titles: []
     };
   }
-  if (!data.users[userId].missions) {
+  if (!data.users[userId].missions || typeof data.users[userId].missions !== 'object' || Array.isArray(data.users[userId].missions)) {
     data.users[userId].missions = {
-      tokens: 0,
-      currentSet: 1,
-      stars: 0,
-      completedSets: 0
+      daily: { date: null, tasks: [], allCompleted: false, rewardClaimed: false },
+      streak: 0,
+      bestStreak: 0
     };
   }
   const missions = data.users[userId].missions;
-  missions.tokens = missions.tokens || 0;
-  missions.currentSet = missions.currentSet || 1;
-  missions.stars = missions.stars || 0;
-  missions.completedSets = missions.completedSets || 0;
+  if (!missions.daily || typeof missions.daily !== 'object' || Array.isArray(missions.daily)) {
+    missions.daily = { date: null, tasks: [], allCompleted: false, rewardClaimed: false };
+  }
+  if (!Array.isArray(missions.daily.tasks)) missions.daily.tasks = [];
+  if (missions.daily.allCompleted === undefined) missions.daily.allCompleted = false;
+  if (missions.daily.rewardClaimed === undefined) missions.daily.rewardClaimed = false;
+  missions.streak = missions.streak || 0;
+  missions.bestStreak = missions.bestStreak || 0;
+  delete missions.tokens;
+  delete missions.currentSet;
+  delete missions.stars;
+  delete missions.completedSets;
   const user = data.users[userId];
   if (user.weeklyPoints === undefined) user.weeklyPoints = 0;
   if (!user.guildPoints) user.guildPoints = {};
@@ -639,6 +597,100 @@ function resetDailyIfNeeded(user) {
   }
 }
 
+function resetDailyMissionsIfNeeded(user) {
+  const today = new Date().toISOString().slice(0, 10);
+  const daily = user.missions.daily;
+  if (daily.date === today) return false;
+
+  const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  if (daily.date && (daily.date !== yesterday || !daily.allCompleted)) {
+    user.missions.streak = 0;
+  }
+
+  const shuffled = [...DAILY_MISSION_POOL].sort(() => Math.random() - 0.5);
+  daily.date = today;
+  daily.tasks = shuffled.slice(0, 3).map(task => ({
+    id: task.id,
+    desc: task.desc,
+    type: task.type,
+    target: task.target,
+    progress: 0,
+    completed: false,
+    reward: task.reward
+  }));
+  daily.allCompleted = false;
+  daily.rewardClaimed = false;
+
+  return true;
+}
+
+function updateDailyMissions(user, updates, guildId) {
+  resetDailyMissionsIfNeeded(user);
+  const daily = user.missions.daily;
+  const completedNow = [];
+
+  for (const task of daily.tasks) {
+    if (task.completed || updates[task.type] === undefined) continue;
+
+    if (task.type === 'winStreak') {
+      task.progress = Math.max(task.progress, updates[task.type]);
+    } else {
+      task.progress += updates[task.type];
+    }
+
+    if (task.progress >= task.target) {
+      task.completed = true;
+      completedNow.push(task);
+      user.totalPoints += task.reward;
+      user.weeklyPoints += task.reward;
+      if (guildId) {
+        const gp = getUserGuildPoints(user, guildId);
+        gp.weekly += task.reward;
+        gp.total += task.reward;
+      }
+    }
+  }
+
+  if (!daily.allCompleted && daily.tasks.length > 0 && daily.tasks.every(task => task.completed)) {
+    daily.allCompleted = true;
+    user.missions.streak += 1;
+    if (user.missions.streak > user.missions.bestStreak) {
+      user.missions.bestStreak = user.missions.streak;
+    }
+
+    const streak = user.missions.streak;
+    const reward = STREAK_REWARDS.find(item => streak >= item.min && streak <= item.max);
+    if (reward) {
+      user.totalPoints += reward.points;
+      user.weeklyPoints += reward.points;
+      if (guildId) {
+        const gp = getUserGuildPoints(user, guildId);
+        gp.weekly += reward.points;
+        gp.total += reward.points;
+      }
+      user.inventory.boxes[reward.box] = (user.inventory.boxes[reward.box] || 0) + 1;
+      if (reward.boosts > 0) {
+        const boostType = Math.random() < 0.5 ? '2x' : '3hints';
+        user.inventory.boosts[boostType] = (user.inventory.boosts[boostType] || 0) + reward.boosts;
+      }
+      daily.rewardClaimed = true;
+      return { completedNow, dailyReward: { ...reward, streak } };
+    }
+  }
+
+  return { completedNow, dailyReward: null };
+}
+
+function formatDailyMissionResult(result) {
+  const messages = result.completedNow.map(task => `✅ **${task.desc}** completed (+${task.reward} pts).`);
+  if (result.dailyReward) {
+    const reward = result.dailyReward;
+    const boxName = reward.box.charAt(0).toUpperCase() + reward.box.slice(1);
+    messages.push(`🔥 **${reward.streak}-day streak reward:** +${reward.points} pts, a ${boxName} Box${reward.boosts ? `, and ${reward.boosts} boost(s)` : ''}.`);
+  }
+  return messages.length > 0 ? `\n\n🎯 **Daily Missions**\n${messages.join('\n')}` : '';
+}
+
 let lastWord = null;
 
 function pickWord() {
@@ -660,25 +712,7 @@ function rollBox() {
 
 function openBox(user, boxType, guildId) {
   const reward = BOX_REWARDS[boxType];
-  let pts = Math.floor(Math.random() * (reward.points[1] - reward.points[0] + 1)) + reward.points[0];
-  const stars = user.missions?.stars || 0;
-  const bonusChance = Math.min(stars * 2, 60);
-  let bonusMsg = '';
-  if (Math.random() * 100 < bonusChance) {
-    const bonusType = Math.floor(Math.random() * 3);
-    if (bonusType === 0) {
-      const bonusPts = Math.floor(pts * 0.5);
-      pts += bonusPts;
-      bonusMsg = `\n✨ **Bonus Reward:** +${bonusPts} extra points!`;
-    } else if (bonusType === 1) {
-      const boostType = reward.boosts[Math.floor(Math.random() * reward.boosts.length)];
-      user.inventory.boosts[boostType] = (user.inventory.boosts[boostType] || 0) + 1;
-      bonusMsg = `\n✨ **Bonus Reward:** +1 ${boostType} turn!`;
-    } else {
-      user.inventory.boxes.bronze = (user.inventory.boxes.bronze || 0) + 1;
-      bonusMsg = '\n✨ **Bonus Reward:** +1 Bronze Box!';
-    }
-  }
+  const pts = Math.floor(Math.random() * (reward.points[1] - reward.points[0] + 1)) + reward.points[0];
   user.totalPoints += pts;
   user.weeklyPoints += pts;
   if (guildId) {
@@ -696,33 +730,7 @@ function openBox(user, boxType, guildId) {
     title = reward.title;
   }
 
-  return { pts, boostType, boostTurns: reward.boostTurns, title, bonusMsg };
-}
-
-function getSetRequirement(setNumber) {
-  if (setNumber >= 30) return 45;
-  return 5 + (setNumber - 1) * 2;
-}
-
-function getSetReward(setNumber) {
-  if (setNumber <= 10) return 'bronze';
-  if (setNumber <= 20) return 'diamond';
-  return 'wordy';
-}
-
-function checkSetCompletion(user) {
-  const m = user.missions;
-  const required = getSetRequirement(m.currentSet);
-  if (m.tokens >= required) {
-    m.tokens -= required;
-    m.completedSets += 1;
-    m.stars = Math.min(m.stars + 1, 30);
-    const reward = getSetReward(m.currentSet);
-    user.inventory.boxes[reward] = (user.inventory.boxes[reward] || 0) + 1;
-    m.currentSet += 1;
-    return { completed: true, reward, stars: m.stars, nextSet: m.currentSet };
-  }
-  return { completed: false };
+  return { pts, boostType, boostTurns: reward.boostTurns, title };
 }
 
 function createWinterEvent(progressKey = 'winter_holidays') {
@@ -842,7 +850,6 @@ function maskWord(word, hintCount = 2) {
 
 const activeGames = new Map();
 const cooldowns = new Map(); // userId -> { lastPlay, timeout }
-const activeChallenges = new Map(); // userId -> { word, channelId, messageId, timeout, guildSettings }
 
 const client = new Client({
   intents: [
@@ -960,62 +967,6 @@ client.on(Events.MessageCreate, async (message) => {
 });
 
 client.on(Events.InteractionCreate, async (interaction) => {
-  if (interaction.isButton()) {
-    if (!interaction.customId.startsWith('challenge_')) return;
-    const [action, userId] = interaction.customId.split('_').slice(1);
-    if (userId !== interaction.user.id) {
-      return interaction.reply({ content: 'This challenge is not for you.', flags: MessageFlags.Ephemeral });
-    }
-    const challenge = activeChallenges.get(userId);
-    if (!challenge) {
-      return interaction.reply({ content: 'This challenge has expired.', flags: MessageFlags.Ephemeral });
-    }
-
-    if (action === 'accept') {
-      clearTimeout(challenge.timeout);
-      activeChallenges.delete(userId);
-      await interaction.update({ components: [] });
-
-      const { word } = challenge;
-      const masked = maskWord(word, 2);
-      const gameEmbed = new EmbedBuilder()
-        .setTitle('⚡ Challenge Started!')
-        .setDescription(`Guess the **${word.length}-letter** word:\n\n**${masked}**\n\nType your guess in this channel.`)
-        .setColor(0xfbbf24);
-
-      await interaction.followUp({ embeds: [gameEmbed] });
-      const filter = (m) => m.author.id === userId && m.content.length === word.length;
-      const collector = interaction.channel.createMessageCollector({ filter, time: 120000 });
-
-      collector.on('collect', async (m) => {
-        const guess = m.content.trim().toLowerCase();
-        if (guess === word) {
-          collector.stop('correct');
-          const d = loadData();
-          const u = getUser(d, userId);
-          u.missions.tokens += 1;
-          const setResult = checkSetCompletion(u);
-          saveData(d);
-          await m.reply(`✅ Correct! You earned **+1 Word Token**! 🎟️${setResult.completed ? `\n🎉 Set ${setResult.nextSet - 1} completed! You received a ${setResult.reward.charAt(0).toUpperCase() + setResult.reward.slice(1)} Box and 1 Star.` : ''}`);
-          await sendLog(d, `🎯 **${m.author.tag}** completed a challenge — word: \`${word}\`, +1 Token`);
-        } else {
-          await m.reply('❌ Wrong guess. Try again!');
-        }
-      });
-
-      collector.on('end', (collected, reason) => {
-        if (reason === 'time') {
-          interaction.channel.send(`⏰ Challenge timed out. The word was **${word}**.`);
-        }
-      });
-    } else if (action === 'ignore') {
-      clearTimeout(challenge.timeout);
-      activeChallenges.delete(userId);
-      await interaction.update({ components: [] });
-    }
-    return;
-  }
-
   if (!interaction.isChatInputCommand()) return;
   console.log(`[DEBUG] Command: ${interaction.commandName}`);
   try {
@@ -1050,74 +1001,29 @@ client.on(Events.InteractionCreate, async (interaction) => {
 async function handleMissions(interaction) {
   const data = loadData();
   const user = getUser(data, interaction.user.id);
-  const m = user.missions;
-  const required = getSetRequirement(m.currentSet);
-  const progress = Math.min(m.tokens, required);
-  const barLength = 20;
-  const filled = Math.round((progress / required) * barLength);
-  const bar = '█'.repeat(filled) + '░'.repeat(barLength - filled);
-  const nextReward = getSetReward(m.currentSet);
-  const nextRewardName = nextReward.charAt(0).toUpperCase() + nextReward.slice(1);
+  resetDailyMissionsIfNeeded(user);
+  saveData(data);
+
+  const daily = user.missions.daily;
+  const taskLines = daily.tasks.map(task => {
+    const mark = task.completed ? '✅' : '⬜';
+    return `${mark} ${task.desc} (${task.progress}/${task.target}) — **${task.reward} pts**`;
+  });
+  const streak = user.missions.streak;
+  const nextReward = STREAK_REWARDS.find(reward => streak + 1 >= reward.min && streak + 1 <= reward.max)
+    || STREAK_REWARDS[STREAK_REWARDS.length - 1];
 
   const embed = new EmbedBuilder()
-    .setTitle('🎯 Missions & Word Tokens')
+    .setTitle('🎯 Daily Missions')
     .setColor(0xa78bfa)
+    .setDescription(`📅 **Today's Missions:**\n${taskLines.join('\n')}`)
     .addFields(
-      { name: '🎟️ Word Tokens', value: `**${m.tokens}**`, inline: true },
-      { name: '⭐ Stars', value: `**${m.stars}** / 30`, inline: true },
-      { name: '📦 Completed Sets', value: `**${m.completedSets}**`, inline: true },
-      { name: `📊 Set ${m.currentSet} Progress`, value: `\`${bar}\`\n${progress} / ${required} tokens`, inline: false },
-      { name: '🎁 Next Set Reward', value: `${nextRewardName} Box + ⭐ 1 Star`, inline: false },
-      { name: '💡 Bonus Chance', value: `${Math.min(m.stars * 2, 60)}% for bonus rewards when opening boxes`, inline: false }
+      { name: '🔥 Streak', value: `**${streak}** days (best: ${user.missions.bestStreak})`, inline: true },
+      { name: '🎁 Next Daily Reward', value: `${nextReward.points} pts + ${nextReward.box.charAt(0).toUpperCase() + nextReward.box.slice(1)} Box${nextReward.boosts > 0 ? ` + ${nextReward.boosts} boost(s)` : ''}`, inline: false }
     )
-    .setFooter({ text: 'Complete challenges to earn Word Tokens!' });
+    .setFooter({ text: 'Complete all 3 missions to claim your daily reward and keep your streak!' });
 
   await interaction.reply({ embeds: [embed], flags: MessageFlags.Ephemeral });
-}
-
-async function startChallenge(interaction, guildSettings) {
-  let word;
-  let attempts = 0;
-  do {
-    word = CHALLENGE_WORDS[Math.floor(Math.random() * CHALLENGE_WORDS.length)];
-    attempts++;
-  } while (WORDS.includes(word) && attempts < 50);
-
-  if (WORDS.includes(word)) return;
-
-  const embed = new EmbedBuilder()
-    .setTitle('⚡ Challenge Appeared!')
-    .setDescription(`A wild word appears: **${word.length} letters**\n\nGuess it correctly to earn **+1 Word Token**!\n\nYou have **60 seconds** to accept.`)
-    .setColor(0xfbbf24)
-    .setFooter({ text: 'Click Accept to start the challenge' });
-
-  const row = new ActionRowBuilder().addComponents(
-    new ButtonBuilder()
-      .setCustomId(`challenge_accept_${interaction.user.id}`)
-      .setLabel('✅ Accept')
-      .setStyle(ButtonStyle.Success),
-    new ButtonBuilder()
-      .setCustomId(`challenge_ignore_${interaction.user.id}`)
-      .setLabel('❌ Ignore')
-      .setStyle(ButtonStyle.Secondary)
-  );
-
-  const msg = await interaction.followUp({ embeds: [embed], components: [row] });
-  const timeout = setTimeout(async () => {
-    activeChallenges.delete(interaction.user.id);
-    try {
-      const m = await interaction.channel.messages.fetch(msg.id);
-      await m.edit({ components: [] });
-    } catch {}
-  }, 60000);
-
-  activeChallenges.set(interaction.user.id, {
-    word,
-    channelId: interaction.channelId,
-    messageId: msg.id,
-    timeout,
-    guildSettings
-  });
 }
 
 async function handlePlay(interaction) {
@@ -1160,12 +1066,22 @@ async function handlePlay(interaction) {
     });
   }
 
+  resetDailyIfNeeded(user);
+  resetDailyMissionsIfNeeded(user);
+  const overCap = (user.dailyPoints || 0) >= DAILY_POINTS_CAP;
+
   const want2x = interaction.options.getBoolean('2x') || false;
   const wantHints = interaction.options.getBoolean('3hints') || false;
 
   let use2x = false;
   let useHints = 2;
   if (want2x) {
+    if (overCap) {
+      return interaction.reply({
+        content: '⚠️ You have reached today\'s points cap. Using a 2x boost now would be wasted — points won\'t be counted until tomorrow.',
+        flags: MessageFlags.Ephemeral
+      });
+    }
     if ((user.inventory.boosts['2x'] || 0) <= 0) {
       return interaction.reply({ content: 'You don\'t have any **2x** boosts.', flags: MessageFlags.Ephemeral });
     }
@@ -1184,8 +1100,6 @@ async function handlePlay(interaction) {
   if (use2x) boostNote.push('2x boost active');
   if (useHints === 3) boostNote.push('3 hints boost active');
   const boostText = boostNote.length > 0 ? `\n\n⚡ **Boosts:** ${boostNote.join(', ')}` : '';
-  resetDailyIfNeeded(user);
-  const overCap = (user.dailyPoints || 0) >= DAILY_POINTS_CAP;
 
   const now = Date.now();
   const cdEntry = cooldowns.get(interaction.user.id);
@@ -1228,6 +1142,14 @@ async function handlePlay(interaction) {
   const showHelpHint = (user.gamesPlayed || 0) < 3;
   user.dailyCount += 1;
   user.gamesPlayed = (user.gamesPlayed || 0) + 1;
+  let dailyMissionStartMsg = '';
+  if (!isTestingAtStart) {
+    const missionResult = updateDailyMissions(user, {
+      plays: 1,
+      boostsUsed: use2x || useHints === 3 ? 1 : 0
+    }, guildId);
+    dailyMissionStartMsg = formatDailyMissionResult(missionResult);
+  }
   if (cdEntry && cdEntry.timeout) clearTimeout(cdEntry.timeout);
   const timeout = setTimeout(async () => {
     try {
@@ -1246,7 +1168,7 @@ async function handlePlay(interaction) {
 
   const embed = new EmbedBuilder()
     .setTitle(`${EMOJIS.play} Cipher`)
-    .setDescription(`Guess the word: **${masked}**\n\nType your guess in this channel.${showHelpHint ? '\n\n💡 New here? Type `/help` to learn how to play.' : ''}${overCap ? '\n\n⚠️ You have reached today\'s points cap. You can still play for event tasks, but points won\'t be counted until tomorrow.' : ''}${boostText}${eventStartMsg}`)
+    .setDescription(`Guess the word: **${masked}**\n\nType your guess in this channel.${showHelpHint ? '\n\n💡 New here? Type `/help` to learn how to play.' : ''}${overCap ? '\n\n⚠️ You have reached today\'s points cap. You can still play for event tasks, but points won\'t be counted until tomorrow.' : ''}${boostText}${eventStartMsg}${dailyMissionStartMsg}`)
     .setColor(0x5865F2)
     .setFooter({ text: `First guess = ${guild.settings.pointsFirst} pts | Later = ${guild.settings.pointsLater} pts` });
 
@@ -1273,6 +1195,7 @@ async function handlePlay(interaction) {
       let finalPts = pts;
       if (use2x) finalPts *= 2;
       const cappedPts = overCap ? 0 : finalPts;
+      let dailyMissionWinMsg = '';
 
       if (!isTestingNow) {
         u.totalPoints += cappedPts;
@@ -1283,6 +1206,13 @@ async function handlePlay(interaction) {
         u.dailyPoints = (u.dailyPoints || 0) + cappedPts;
         u.winStreak += 1;
         if (u.winStreak > u.bestWinStreak) u.bestWinStreak = u.winStreak;
+        const missionResult = updateDailyMissions(u, {
+          wins: 1,
+          points: cappedPts,
+          firstGuessWins: game.attempts === 1 ? 1 : 0,
+          winStreak: u.winStreak
+        }, guildId);
+        dailyMissionWinMsg = formatDailyMissionResult(missionResult);
       }
 
       let boxMsg = '';
@@ -1319,9 +1249,6 @@ async function handlePlay(interaction) {
         }
       }
       saveData(d);
-      if (!isTestingNow && Math.random() < 0.10) {
-        setTimeout(() => startChallenge(interaction, guild.settings), 1500);
-      }
       if (!isTestingNow) {
         if (completedStageLog) void sendLog(d, completedStageLog);
         void sendLog(d, `🏆 **${interaction.user.tag}** won a round in **${interaction.guild?.name || 'Unknown server'}** (+${cappedPts} pts).`);
@@ -1329,7 +1256,7 @@ async function handlePlay(interaction) {
 
       const winEmbed = new EmbedBuilder()
         .setTitle(`${EMOJIS.win} Correct!`)
-        .setDescription(`The word was **${word}**.\n${isTestingNow ? '🧪 Testing mode — no points saved.' : overCap ? '⚠️ Daily points cap reached — **0 points** counted. You can still play for event tasks.' : `You earned **${finalPts}** points.${use2x ? ' (2x boost applied)' : ''}`}${boxMsg}${eventMsg}`)
+        .setDescription(`The word was **${word}**.\n${isTestingNow ? '🧪 Testing mode — no points saved.' : overCap ? '⚠️ Daily points cap reached — **0 points** counted. You can still play for event tasks.' : `You earned **${finalPts}** points.${use2x ? ' (2x boost applied)' : ''}`}${boxMsg}${dailyMissionWinMsg}${eventMsg}`)
         .setColor(0x57F287);
       await msg.reply({ embeds: [winEmbed] });
     } else {
@@ -1461,7 +1388,7 @@ async function handleHelp(interaction) {
       .addFields(
         { name: '🎯 How to Play', value: 'Use `/play` to start a round.\nGuess the hidden word in the channel.\n**First guess = 50 pts** · **Later = 25 pts**\n\nUse `/play 2x:true` or `/play 3hints:true` to activate boosts.', inline: false },
         { name: '📦 Boxes & Rewards', value: 'Win a round → chance to drop a box.\nUse `/box open type:<bronze|diamond|wordy>` to open.\nUse `/inventory` to view your items.', inline: false },
-        { name: '🎯 Missions & Word Tokens', value: 'Use `/missions` to view your Word Tokens, current Set, and Stars.\nComplete random challenges to earn **+1 Word Token**.\nComplete Sets to earn boxes and ⭐ Stars (max 30).', inline: false },
+        { name: '🎯 Daily Missions', value: 'Use `/missions` to view three daily tasks and your completion streak.\nComplete all three missions to earn a streak reward.', inline: false },
         { name: '⚡ Boosts', value: '**2x** — Doubles points from a winning round.\n**3 Hints** — Reveals 3 letters instead of 2.\nActivate with `/play 2x:true` and/or `/play 3hints:true`.', inline: false },
         { name: '🏆 Leaderboard', value: 'Use `/leaderboard` to see the weekly top 10 in your server.\nResets every Sunday at 00:00 UTC.', inline: false },
         { name: '🎄 Events', value: 'Use `/event` to view the active seasonal event.\nComplete tasks to earn exclusive rewards.', inline: false },
@@ -1481,7 +1408,7 @@ async function handleHelp(interaction) {
     },
     boxes: {
       title: '📦 Boxes & Rewards',
-      desc: '**Drop rates:** Bronze 5% · Diamond 3% · Wordy 3%.\n**Bronze:** 50–150 pts + 1-turn boost.\n**Diamond:** 200–500 pts + 3-turn boost.\n**Wordy:** 300–800 pts + 5-turn boost + Wordy Master title.\n\n**Open boxes:** `/box open type:<bronze|diamond|wordy>`\n**View inventory:** `/inventory`\n\n**Bonus Rewards:** Stars from Missions increase your chance for extra rewards when opening boxes.'
+      desc: '**Drop rates:** Bronze 5% · Diamond 3% · Wordy 3%.\n**Bronze:** 50–150 pts + 1-turn boost.\n**Diamond:** 200–500 pts + 3-turn boost.\n**Wordy:** 300–800 pts + 5-turn boost + Wordy Master title.\n\n**Open boxes:** `/box open type:<bronze|diamond|wordy>`\n**View inventory:** `/inventory`'
     },
     boosts: {
       title: '⚡ Boosts',
@@ -1496,8 +1423,8 @@ async function handleHelp(interaction) {
       desc: '**Weekly leaderboard:** `/leaderboard` shows the top 10 in your server.\n**Resets:** Every Sunday at 00:00 UTC.\n**Weekly champion:** Top player gets a Wordy Box + title.\n**Global leaderboard:** Visit our website for the all-time top 100.'
     },
     missions: {
-      title: '🎯 Missions & Word Tokens',
-      desc: '**Word Tokens:** Earned from random challenges that appear after wins (10% chance).\n**Challenges:** Guess a 4/5/6-letter word within 120 seconds.\n**Sets:** Each Set requires a number of Word Tokens (5, 7, 9, ... up to 45).\n**Rewards:** Complete a Set → Box + ⭐ Star.\n**Stars:** Max 30. Each Star increases bonus reward chance by 2% (max 60%).\n**After Set 30:** Each Set requires 45 Tokens for big rewards.\n\n**View progress:** `/missions`'
+      title: '🎯 Daily Missions',
+      desc: 'Complete three randomly selected missions each day. Tasks include playing or winning rounds, using boosts, opening boxes, and collecting points.\n\nComplete all three missions to increase your daily streak and earn a points, box, and sometimes boost reward.\n\n**View progress:** `/missions`'
     },
     tickets: {
       title: '🎫 Support Tickets',
@@ -1544,6 +1471,8 @@ async function handleBox(interaction) {
 
   user.inventory.boxes[type] -= 1;
   const reward = openBox(user, type, interaction.guildId);
+  const missionResult = updateDailyMissions(user, { boxesOpened: 1 }, interaction.guildId);
+  const dailyMissionMsg = formatDailyMissionResult(missionResult);
   let eventMsg = '';
   let completedStageLog = null;
   if (data.events && data.events.winter_holidays) {
@@ -1572,7 +1501,7 @@ async function handleBox(interaction) {
 
   const embed = new EmbedBuilder()
     .setTitle(`${BOX_EMOJIS[type]} ${type.charAt(0).toUpperCase() + type.slice(1)} Box Opened!`)
-    .setDescription(`You received:\n\n**+${reward.pts} points**\n**${reward.boostType}** x${reward.boostTurns} turns${reward.title ? `\nNew title: **${reward.title}**` : ''}${reward.bonusMsg || ''}${eventMsg}`)
+    .setDescription(`You received:\n\n**+${reward.pts} points**\n**${reward.boostType}** x${reward.boostTurns} turns${reward.title ? `\nNew title: **${reward.title}**` : ''}${dailyMissionMsg}${eventMsg}`)
     .setColor(type === 'bronze' ? 0xcd7f32 : type === 'diamond' ? 0x38bdf8 : 0x8b5cf6);
 
   return interaction.reply({ embeds: [embed] });

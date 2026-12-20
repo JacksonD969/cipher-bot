@@ -18,7 +18,7 @@ const commands = [
     .setDescription('View your Cipher inventory, boosts, and titles'),
   new SlashCommandBuilder()
     .setName('missions')
-    .setDescription('View your Word Tokens, current Set, and Stars'),
+    .setDescription('View your daily missions and streak'),
   new SlashCommandBuilder()
     .setName('help')
     .setDescription('Learn how to play Cipher')
@@ -30,7 +30,7 @@ const commands = [
           { name: 'Boosts', value: 'boosts' },
           { name: 'Events', value: 'events' },
           { name: 'Leaderboard', value: 'leaderboard' },
-          { name: 'Missions & Tokens', value: 'missions' },
+          { name: 'Daily Missions', value: 'missions' },
           { name: 'Tickets', value: 'tickets' },
           { name: 'Welcome Messages', value: 'welcome' }
         )),
