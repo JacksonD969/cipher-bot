@@ -124,6 +124,9 @@ const commands = [
         .addChannelOption(opt => opt.setName('channel').setDescription('Log channel').setRequired(true)
           .addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement)))
     .addSubcommand(sub =>
+      sub.setName('feedback').setDescription('Set the feedback channel')
+        .addChannelOption(opt => opt.setName('channel').setDescription('Feedback channel').setRequired(true)))
+    .addSubcommand(sub =>
       sub.setName('team').setDescription('Assign a team role to a user')
         .addUserOption(opt => opt.setName('user').setDescription('User to assign').setRequired(true))
         .addStringOption(opt => opt.setName('role').setDescription('Team role').setRequired(true)
@@ -133,6 +136,18 @@ const commands = [
             { name: 'Tester', value: 'tester' },
             { name: 'Remove', value: 'remove' }
           ))),
+  new SlashCommandBuilder()
+    .setName('feedback')
+    .setDescription('Send feedback to the Cipher team')
+    .addStringOption(opt =>
+      opt.setName('type').setDescription('Type of feedback').setRequired(true)
+        .addChoices(
+          { name: 'Suggestion', value: 'suggestion' },
+          { name: 'Bug Report', value: 'bug' },
+          { name: 'Other', value: 'other' }
+        ))
+    .addStringOption(opt =>
+      opt.setName('message').setDescription('Your feedback (max 1000 chars)').setRequired(true).setMaxLength(1000)),
   new SlashCommandBuilder()
     .setName('fakeban')
     .setDescription('Send a clearly labeled fake ban message for testing')

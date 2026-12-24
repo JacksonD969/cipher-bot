@@ -1,5 +1,5 @@
 require('dotenv').config();
-const { Client, GatewayIntentBits, Events, EmbedBuilder, PermissionFlagsBits, MessageFlags, ChannelType } = require('discord.js');
+const { Client, GatewayIntentBits, Events, EmbedBuilder, PermissionFlagsBits, MessageFlags, ChannelType, ActivityType } = require('discord.js');
 const fs = require('fs');
 const cron = require('node-cron');
 const http = require('http');
@@ -13,6 +13,36 @@ const EMOJIS = {
   leaderboard: '<:cipher_leaderboard:1580687286734036992>',
   logo: '<:cipher_logo:1580687288818733236>'
 };
+const BOT_STATUSES = [
+  '🎮 Cracking ciphers...',
+  '🧩 Thinking of a word...',
+  '❄️ Feeling a bit wintery',
+  '🔐 Every word is a code',
+  '💭 Lost in thought...',
+  '🎯 Waiting for your next guess',
+  '📦 Wondering what\'s in the next box',
+  '⭐ Counting stars and streaks',
+  '🌙 Late night ciphering',
+  '⚡ Boosting the signal',
+  '🧠 Learning new words',
+  '🎲 Random thought: guess faster',
+  '🎄 Winter Holidays are here',
+  '🏆 Chasing the leaderboard',
+  '👀 Watching your guesses'
+];
+
+function setRandomStatus() {
+  const status = BOT_STATUSES[Math.floor(Math.random() * BOT_STATUSES.length)];
+  client.user.setPresence({
+    status: 'online',
+    activities: [{
+      name: 'Cipher',
+      type: ActivityType.Custom,
+      state: status
+    }]
+  });
+}
+
 const TEAM_ROLES = {
   owner: { name: 'Owner', emoji: '👑' },
   designer: { name: 'Designer', emoji: '🎨' },
@@ -60,6 +90,65 @@ async function sendLog(data, message) {
   } catch (error) {
     console.error('Failed to send a bot log:', error);
   }
+}
+
+const feedbackCooldowns = new Map();
+
+async function handleFeedback(interaction) {
+  const type = interaction.options.getString('type');
+  const message = interaction.options.getString('message');
+  const userId = interaction.user.id;
+
+  const last = feedbackCooldowns.get(userId) || 0;
+  const elapsed = Date.now() - last;
+  if (elapsed < 5 * 60 * 1000) {
+    const remaining = Math.ceil((5 * 60 * 1000 - elapsed) / 1000);
+    return interaction.reply({
+      content: `⏳ You can send feedback again in **${remaining}s**.`,
+      flags: MessageFlags.Ephemeral
+    });
+  }
+
+  const data = loadData();
+  if (!data.feedbackChannel) {
+    return interaction.reply({
+      content: 'Feedback is not configured yet. Please contact a developer.',
+      flags: MessageFlags.Ephemeral
+    });
+  }
+
+  const typeLabel = type === 'suggestion' ? '💡 Suggestion' : type === 'bug' ? '🐛 Bug Report' : '📝 Other';
+  const embed = new EmbedBuilder()
+    .setTitle(typeLabel)
+    .setDescription(message)
+    .addFields(
+      { name: 'User', value: `${interaction.user} (${interaction.user.tag})`, inline: true },
+      { name: 'Server', value: interaction.guild ? interaction.guild.name : 'DM', inline: true },
+      { name: 'User ID', value: interaction.user.id, inline: true }
+    )
+    .setColor(type === 'bug' ? 0xf87171 : type === 'suggestion' ? 0x4ade80 : 0x6c7bff)
+    .setThumbnail(interaction.user.displayAvatarURL({ extension: 'png', size: 128 }))
+    .setTimestamp();
+
+  try {
+    const channel = await client.channels.fetch(data.feedbackChannel);
+    if (!channel || !channel.isTextBased() || typeof channel.send !== 'function') {
+      throw new Error(`Configured feedback channel ${data.feedbackChannel} is not a text channel.`);
+    }
+    await channel.send({ embeds: [embed] });
+  } catch (error) {
+    console.error('[Feedback] Error:', error);
+    return interaction.reply({
+      content: 'Could not send feedback. Please try again later.',
+      flags: MessageFlags.Ephemeral
+    });
+  }
+
+  feedbackCooldowns.set(userId, Date.now());
+  return interaction.reply({
+    content: '✅ Thank you for your feedback! The team will review it.',
+    flags: MessageFlags.Ephemeral
+  });
 }
 
 const testingChannels = new Set();
@@ -436,6 +525,7 @@ function loadData() {
     const initial = {
       botDevs: [],
       logChannel: null,
+      feedbackChannel: null,
       bans: {},
       guilds: {},
       users: {},
@@ -452,6 +542,7 @@ function loadData() {
     const data = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
     if (!Array.isArray(data.botDevs)) data.botDevs = [];
     if (typeof data.logChannel !== 'string') data.logChannel = null;
+    if (typeof data.feedbackChannel !== 'string') data.feedbackChannel = null;
     if (!data.bans || typeof data.bans !== 'object' || Array.isArray(data.bans)) data.bans = {};
     if (!Array.isArray(data.dmEnabled)) data.dmEnabled = [];
     if (!data.welcome || typeof data.welcome !== 'object') data.welcome = { enabled: false, channel: null };
@@ -462,6 +553,7 @@ function loadData() {
     return {
       botDevs: [],
       logChannel: null,
+      feedbackChannel: null,
       bans: {},
       guilds: {},
       users: {},
@@ -993,6 +1085,8 @@ apiServer.listen(apiPort, '0.0.0.0', () => {
 
 client.once(Events.ClientReady, (c) => {
   console.log(`Cipher is online as ${c.user.tag}`);
+  setRandomStatus();
+  setInterval(setRandomStatus, 3 * 60 * 60 * 1000);
   startWeeklyCron();
   startDailyTipsCron();
   startEventCron();
@@ -1073,6 +1167,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
     else if (interaction.commandName === 'box') await handleBox(interaction);
     else if (interaction.commandName === 'event') await handleEvent(interaction);
     else if (interaction.commandName === 'notifyme') await handleNotifyMe(interaction);
+    else if (interaction.commandName === 'feedback') await handleFeedback(interaction);
     else if (interaction.commandName === 'settings') await handleSettings(interaction);
     else if (interaction.commandName === 'channel') await handleChannel(interaction);
     else if (interaction.commandName === 'bot') await handleBot(interaction);
@@ -2064,6 +2159,14 @@ async function handleBot(interaction) {
     data.logChannel = channel.id;
     saveData(data);
     return interaction.editReply({ content: `Log channel set to ${channel}.` });
+  }
+
+  if (sub === 'feedback') {
+    const data = loadData();
+    const channel = interaction.options.getChannel('channel');
+    data.feedbackChannel = channel.id;
+    saveData(data);
+    return interaction.editReply({ content: `Feedback channel set to ${channel}.` });
   }
 
   if (sub === 'ban') {
