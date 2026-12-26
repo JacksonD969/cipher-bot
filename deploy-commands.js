@@ -25,9 +25,6 @@ const commands = [
     .addSubcommand(sub =>
       sub.setName('list').setDescription('List all your unlocked titles')),
   new SlashCommandBuilder()
-    .setName('missions')
-    .setDescription('View your daily missions and streak'),
-  new SlashCommandBuilder()
     .setName('help')
     .setDescription('Learn how to play Cipher')
     .addStringOption(opt =>
@@ -38,7 +35,7 @@ const commands = [
           { name: 'Boosts', value: 'boosts' },
           { name: 'Events', value: 'events' },
           { name: 'Leaderboard', value: 'leaderboard' },
-          { name: 'Daily Missions', value: 'missions' },
+          { name: 'Achievements', value: 'achievements' },
           { name: 'Level & XP', value: 'level' },
           { name: 'Tickets', value: 'tickets' },
           { name: 'Welcome Messages', value: 'welcome' }
@@ -57,6 +54,9 @@ const commands = [
   new SlashCommandBuilder()
     .setName('event')
     .setDescription('View the current seasonal event and your progress'),
+  new SlashCommandBuilder()
+    .setName('achievements')
+    .setDescription('View your achievements and progress'),
   new SlashCommandBuilder()
     .setName('notifyme')
     .setDescription('Toggle DM notifications from Cipher')

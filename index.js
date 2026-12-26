@@ -31,6 +31,41 @@ const BOT_STATUSES = [
   '👀 Watching your guesses'
 ];
 
+const ACHIEVEMENTS = [
+  { id: 'first_play', name: 'First Steps', desc: 'Play your first game', emoji: '🎮', type: 'gamesPlayed', target: 1, title: null },
+  { id: 'play_10', name: 'Getting Started', desc: 'Play 10 games', emoji: '🎯', type: 'gamesPlayed', target: 10, title: null },
+  { id: 'play_50', name: 'Regular', desc: 'Play 50 games', emoji: '🕹️', type: 'gamesPlayed', target: 50, title: null },
+  { id: 'play_100', name: 'Dedicated', desc: 'Play 100 games', emoji: '🎲', type: 'gamesPlayed', target: 100, title: 'Century Player' },
+  { id: 'play_500', name: 'Legend', desc: 'Play 500 games', emoji: '👑', type: 'gamesPlayed', target: 500, title: 'Game Legend' },
+  { id: 'first_win', name: 'First Win', desc: 'Win your first game', emoji: '✅', type: 'wins', target: 1, title: null },
+  { id: 'win_10', name: 'Winner', desc: 'Win 10 games', emoji: '🏆', type: 'wins', target: 10, title: null },
+  { id: 'win_50', name: 'Champion', desc: 'Win 50 games', emoji: '🥇', type: 'wins', target: 50, title: 'Champion' },
+  { id: 'win_100', name: 'Dominator', desc: 'Win 100 games', emoji: '💪', type: 'wins', target: 100, title: 'Dominator' },
+  { id: 'win_500', name: 'Conqueror', desc: 'Win 500 games', emoji: '👑', type: 'wins', target: 500, title: 'Conqueror' },
+  { id: 'first_guess_1', name: 'Sharp Eye', desc: 'Win on the first guess', emoji: '🎯', type: 'firstGuessWins', target: 1, title: null },
+  { id: 'first_guess_10', name: 'Sharpshooter', desc: 'Win 10 games on the first guess', emoji: '🎪', type: 'firstGuessWins', target: 10, title: null },
+  { id: 'first_guess_50', name: 'Perfect Aim', desc: 'Win 50 games on the first guess', emoji: '🎖️', type: 'firstGuessWins', target: 50, title: 'Perfect Aim' },
+  { id: 'streak_3', name: 'Hot Streak', desc: 'Win 3 games in a row', emoji: '🔥', type: 'winStreak', target: 3, title: null },
+  { id: 'streak_10', name: 'Blazing', desc: 'Win 10 games in a row', emoji: '⚡', type: 'winStreak', target: 10, title: 'Blazing' },
+  { id: 'streak_20', name: 'Unstoppable', desc: 'Win 20 games in a row', emoji: '🚀', type: 'winStreak', target: 20, title: 'Unstoppable' },
+  { id: 'points_100', name: 'First Coins', desc: 'Collect 100 points', emoji: '💵', type: 'totalPoints', target: 100, title: null },
+  { id: 'points_1000', name: 'Collector', desc: 'Collect 1,000 points', emoji: '🏦', type: 'totalPoints', target: 1000, title: null },
+  { id: 'points_5000', name: 'Wealthy', desc: 'Collect 5,000 points', emoji: '💎', type: 'totalPoints', target: 5000, title: 'Wealthy' },
+  { id: 'points_10000', name: 'Tycoon', desc: 'Collect 10,000 points', emoji: '👑', type: 'totalPoints', target: 10000, title: 'Tycoon' },
+  { id: 'first_box', name: 'First Box', desc: 'Open your first box', emoji: '📦', type: 'boxesOpened', target: 1, title: null },
+  { id: 'boxes_50', name: 'Box Opener', desc: 'Open 50 boxes', emoji: '🎁', type: 'boxesOpened', target: 50, title: 'Box Opener' },
+  { id: 'boxes_100', name: 'Box Factory', desc: 'Open 100 boxes', emoji: '🏭', type: 'boxesOpened', target: 100, title: 'Box Factory' },
+  { id: 'first_boost', name: 'First Boost', desc: 'Use a boost for the first time', emoji: '⚡', type: 'boostsUsed', target: 1, title: null },
+  { id: 'boosts_50', name: 'Boost Addict', desc: 'Use 50 boosts', emoji: '🎰', type: 'boostsUsed', target: 50, title: 'Boost Addict' },
+  { id: 'level_5', name: 'Level 5', desc: 'Reach level 5', emoji: '⭐', type: 'level', target: 5, title: null },
+  { id: 'level_10', name: 'Level 10', desc: 'Reach level 10', emoji: '🌟', type: 'level', target: 10, title: 'Level 10' },
+  { id: 'level_25', name: 'Level 25', desc: 'Reach level 25', emoji: '💫', type: 'level', target: 25, title: 'Level 25' },
+  { id: 'level_50', name: 'Level 50', desc: 'Reach level 50', emoji: '✨', type: 'level', target: 50, title: 'Level 50' },
+  { id: 'title_5', name: 'Title Collector', desc: 'Collect 5 different titles', emoji: '🎖️', type: 'titlesCount', target: 5, title: null },
+  { id: 'title_10', name: 'Title Master', desc: 'Collect 10 different titles', emoji: '🏅', type: 'titlesCount', target: 10, title: null },
+  { id: 'feedback_1', name: 'Feedback Giver', desc: 'Send feedback for the first time', emoji: '💬', type: 'feedbackSent', target: 1, title: null }
+];
+
 function setRandomStatus() {
   const status = BOT_STATUSES[Math.floor(Math.random() * BOT_STATUSES.length)];
   client.user.setPresence({
@@ -144,9 +179,15 @@ async function handleFeedback(interaction) {
     });
   }
 
+  const user = getUser(data, userId);
+  user.stats.feedbackSent += 1;
+  const unlockedAchievements = checkAchievements(user);
+  saveData(data);
   feedbackCooldowns.set(userId, Date.now());
   return interaction.reply({
-    content: '✅ Thank you for your feedback! The team will review it.',
+    content: `✅ Thank you for your feedback! The team will review it.${unlockedAchievements.length
+      ? `\n\n🏆 Achievement unlocked: ${unlockedAchievements.map(achievement => `**${achievement.name}**`).join(', ')}`
+      : ''}`,
     flags: MessageFlags.Ephemeral
   });
 }
@@ -170,23 +211,6 @@ const BOX_REWARDS = {
   diamond: { points: [200, 500], boosts: ['2x', '3hints'], boostTurns: 3 },
   wordy: { points: [300, 800], boosts: ['2x', '3hints'], boostTurns: 5, title: 'Wordy Master' }
 };
-const DAILY_MISSION_POOL = [
-  { id: 'play_3', desc: 'Play 3 games', type: 'plays', target: 3, reward: 50 },
-  { id: 'win_2', desc: 'Win 2 games', type: 'wins', target: 2, reward: 75 },
-  { id: 'first_guess_1', desc: 'Win 1 game on the first guess', type: 'firstGuessWins', target: 1, reward: 100 },
-  { id: 'open_1', desc: 'Open 1 box', type: 'boxesOpened', target: 1, reward: 50 },
-  { id: 'use_boost_1', desc: 'Use a boost once', type: 'boostsUsed', target: 1, reward: 50 },
-  { id: 'collect_200', desc: 'Collect 200 points', type: 'points', target: 200, reward: 75 },
-  { id: 'win_streak_2', desc: 'Win 2 games in a row', type: 'winStreak', target: 2, reward: 100 }
-];
-
-const STREAK_REWARDS = [
-  { min: 1, max: 3, box: 'bronze', points: 100, boosts: 0 },
-  { min: 4, max: 7, box: 'bronze', points: 200, boosts: 1 },
-  { min: 8, max: 14, box: 'diamond', points: 300, boosts: 1 },
-  { min: 15, max: 29, box: 'diamond', points: 500, boosts: 2 },
-  { min: 30, max: Infinity, box: 'wordy', points: 800, boosts: 2 }
-];
 const BOX_EMOJIS = { bronze: '🥉', diamond: '💎', wordy: '📖' };
 
 const EVENT_DURATION_DAYS = 20;
@@ -612,15 +636,18 @@ function getUser(data, userId) {
       bestWinStreak: 0,
       lastDailyReset: new Date().toISOString().slice(0, 10),
       level: { xp: 0, level: 1, totalXp: 0 },
+      achievements: {},
+      stats: {
+        wins: 0,
+        firstGuessWins: 0,
+        boxesOpened: 0,
+        boostsUsed: 0,
+        feedbackSent: 0
+      },
       inventory: {
         boxes: { bronze: 0, diamond: 0, wordy: 0 },
         boosts: { '2x': 0, '3hints': 0 },
         titles: []
-      },
-      missions: {
-        daily: { date: null, tasks: [], allCompleted: false, rewardClaimed: false },
-        streak: 0,
-        bestStreak: 0
       }
     };
   }
@@ -631,27 +658,16 @@ function getUser(data, userId) {
       titles: []
     };
   }
-  if (!data.users[userId].missions || typeof data.users[userId].missions !== 'object' || Array.isArray(data.users[userId].missions)) {
-    data.users[userId].missions = {
-      daily: { date: null, tasks: [], allCompleted: false, rewardClaimed: false },
-      streak: 0,
-      bestStreak: 0
-    };
-  }
-  const missions = data.users[userId].missions;
-  if (!missions.daily || typeof missions.daily !== 'object' || Array.isArray(missions.daily)) {
-    missions.daily = { date: null, tasks: [], allCompleted: false, rewardClaimed: false };
-  }
-  if (!Array.isArray(missions.daily.tasks)) missions.daily.tasks = [];
-  if (missions.daily.allCompleted === undefined) missions.daily.allCompleted = false;
-  if (missions.daily.rewardClaimed === undefined) missions.daily.rewardClaimed = false;
-  missions.streak = missions.streak || 0;
-  missions.bestStreak = missions.bestStreak || 0;
-  delete missions.tokens;
-  delete missions.currentSet;
-  delete missions.stars;
-  delete missions.completedSets;
   const user = data.users[userId];
+  if (!user.achievements || typeof user.achievements !== 'object' || Array.isArray(user.achievements)) {
+    user.achievements = {};
+  }
+  if (!user.stats || typeof user.stats !== 'object' || Array.isArray(user.stats)) {
+    user.stats = { wins: 0, firstGuessWins: 0, boxesOpened: 0, boostsUsed: 0, feedbackSent: 0 };
+  }
+  for (const stat of ['wins', 'firstGuessWins', 'boxesOpened', 'boostsUsed', 'feedbackSent']) {
+    user.stats[stat] = user.stats[stat] || 0;
+  }
   if (!user.level || typeof user.level !== 'object' || Array.isArray(user.level)) {
     user.level = { xp: 0, level: 1, totalXp: 0 };
   }
@@ -684,6 +700,44 @@ function getUserGuildPoints(user, guildId) {
   return user.guildPoints[guildId];
 }
 
+function getAchievementProgress(user, achievement) {
+  const stats = user.stats || {};
+  switch (achievement.type) {
+    case 'gamesPlayed': return user.gamesPlayed || 0;
+    case 'wins': return stats.wins || 0;
+    case 'firstGuessWins': return stats.firstGuessWins || 0;
+    case 'winStreak': return user.bestWinStreak || 0;
+    case 'totalPoints': return user.totalPoints || 0;
+    case 'boxesOpened': return stats.boxesOpened || 0;
+    case 'boostsUsed': return stats.boostsUsed || 0;
+    case 'level': return user.level?.level || 1;
+    case 'titlesCount': return (user.inventory?.titles || []).length;
+    case 'feedbackSent': return stats.feedbackSent || 0;
+    default: return 0;
+  }
+}
+
+function checkAchievements(user) {
+  if (!user.achievements || typeof user.achievements !== 'object' || Array.isArray(user.achievements)) {
+    user.achievements = {};
+  }
+  if (!user.inventory) user.inventory = { titles: [] };
+  if (!Array.isArray(user.inventory.titles)) user.inventory.titles = [];
+
+  const unlocked = [];
+  for (const achievement of ACHIEVEMENTS) {
+    if (user.achievements[achievement.id]) continue;
+    if (getAchievementProgress(user, achievement) < achievement.target) continue;
+
+    user.achievements[achievement.id] = new Date().toISOString();
+    unlocked.push(achievement);
+    if (achievement.title && !user.inventory.titles.includes(achievement.title)) {
+      user.inventory.titles.push(achievement.title);
+    }
+  }
+  return unlocked;
+}
+
 function addXp(user, amount) {
   if (!user.level) user.level = { xp: 0, level: 1, totalXp: 0 };
   user.level.xp += amount;
@@ -698,7 +752,10 @@ function addXp(user, amount) {
   }
   user.level.level = newLevel;
 
-  return leveledUp ? { leveledUp: true, newLevel } : { leveledUp: false };
+  const unlockedAchievements = leveledUp ? checkAchievements(user) : [];
+  return leveledUp
+    ? { leveledUp: true, newLevel, unlockedAchievements }
+    : { leveledUp: false, unlockedAchievements };
 }
 
 function getLevelReward(level) {
@@ -765,100 +822,6 @@ function resetDailyIfNeeded(user) {
     user.dailyPoints = 0;
     user.lastDailyReset = today;
   }
-}
-
-function resetDailyMissionsIfNeeded(user) {
-  const today = new Date().toISOString().slice(0, 10);
-  const daily = user.missions.daily;
-  if (daily.date === today) return false;
-
-  const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
-  if (daily.date && (daily.date !== yesterday || !daily.allCompleted)) {
-    user.missions.streak = 0;
-  }
-
-  const shuffled = [...DAILY_MISSION_POOL].sort(() => Math.random() - 0.5);
-  daily.date = today;
-  daily.tasks = shuffled.slice(0, 3).map(task => ({
-    id: task.id,
-    desc: task.desc,
-    type: task.type,
-    target: task.target,
-    progress: 0,
-    completed: false,
-    reward: task.reward
-  }));
-  daily.allCompleted = false;
-  daily.rewardClaimed = false;
-
-  return true;
-}
-
-function updateDailyMissions(user, updates, guildId) {
-  resetDailyMissionsIfNeeded(user);
-  const daily = user.missions.daily;
-  const completedNow = [];
-
-  for (const task of daily.tasks) {
-    if (task.completed || updates[task.type] === undefined) continue;
-
-    if (task.type === 'winStreak') {
-      task.progress = Math.max(task.progress, updates[task.type]);
-    } else {
-      task.progress += updates[task.type];
-    }
-
-    if (task.progress >= task.target) {
-      task.completed = true;
-      completedNow.push(task);
-      user.totalPoints += task.reward;
-      user.weeklyPoints += task.reward;
-      if (guildId) {
-        const gp = getUserGuildPoints(user, guildId);
-        gp.weekly += task.reward;
-        gp.total += task.reward;
-      }
-    }
-  }
-
-  if (!daily.allCompleted && daily.tasks.length > 0 && daily.tasks.every(task => task.completed)) {
-    daily.allCompleted = true;
-    user.missions.streak += 1;
-    if (user.missions.streak > user.missions.bestStreak) {
-      user.missions.bestStreak = user.missions.streak;
-    }
-
-    const streak = user.missions.streak;
-    const reward = STREAK_REWARDS.find(item => streak >= item.min && streak <= item.max);
-    if (reward) {
-      user.totalPoints += reward.points;
-      user.weeklyPoints += reward.points;
-      if (guildId) {
-        const gp = getUserGuildPoints(user, guildId);
-        gp.weekly += reward.points;
-        gp.total += reward.points;
-      }
-      user.inventory.boxes[reward.box] = (user.inventory.boxes[reward.box] || 0) + 1;
-      if (reward.boosts > 0) {
-        const boostType = Math.random() < 0.5 ? '2x' : '3hints';
-        user.inventory.boosts[boostType] = (user.inventory.boosts[boostType] || 0) + reward.boosts;
-      }
-      daily.rewardClaimed = true;
-      return { completedNow, dailyReward: { ...reward, streak } };
-    }
-  }
-
-  return { completedNow, dailyReward: null };
-}
-
-function formatDailyMissionResult(result) {
-  const messages = result.completedNow.map(task => `✅ **${task.desc}** completed (+${task.reward} pts).`);
-  if (result.dailyReward) {
-    const reward = result.dailyReward;
-    const boxName = reward.box.charAt(0).toUpperCase() + reward.box.slice(1);
-    messages.push(`🔥 **${reward.streak}-day streak reward:** +${reward.points} pts, a ${boxName} Box${reward.boosts ? `, and ${reward.boosts} boost(s)` : ''}.`);
-  }
-  return messages.length > 0 ? `\n\n🎯 **Daily Missions**\n${messages.join('\n')}` : '';
 }
 
 let lastWord = null;
@@ -1162,7 +1125,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
     else if (interaction.commandName === 'leaderboard') await handleLeaderboard(interaction);
     else if (interaction.commandName === 'inventory') await handleInventory(interaction);
     else if (interaction.commandName === 'title') await handleTitle(interaction);
-    else if (interaction.commandName === 'missions') await handleMissions(interaction);
+    else if (interaction.commandName === 'achievements') await handleAchievements(interaction);
     else if (interaction.commandName === 'help') await handleHelp(interaction);
     else if (interaction.commandName === 'box') await handleBox(interaction);
     else if (interaction.commandName === 'event') await handleEvent(interaction);
@@ -1188,33 +1151,30 @@ client.on(Events.InteractionCreate, async (interaction) => {
   }
 });
 
-async function handleMissions(interaction) {
+async function handleAchievements(interaction) {
   const data = loadData();
   const user = getUser(data, interaction.user.id);
-  resetDailyMissionsIfNeeded(user);
+  checkAchievements(user);
   saveData(data);
 
-  const daily = user.missions.daily;
-  const taskLines = daily.tasks.map(task => {
-    const mark = task.completed ? '✅' : '⬜';
-    return `${mark} ${task.desc} (${task.progress}/${task.target}) — **${task.reward} pts**`;
-  });
-  const streak = user.missions.streak;
-  const lvl = user.level;
-  const xpNeeded = lvl.level * 100;
-  const nextReward = STREAK_REWARDS.find(reward => streak + 1 >= reward.min && streak + 1 <= reward.max)
-    || STREAK_REWARDS[STREAK_REWARDS.length - 1];
+  const unlocked = ACHIEVEMENTS.filter(achievement => user.achievements[achievement.id]);
+  const locked = ACHIEVEMENTS.filter(achievement => !user.achievements[achievement.id]);
+  const unlockedLines = unlocked
+    .map(achievement => `${achievement.emoji} **${achievement.name}** — ${achievement.desc}`)
+    .join('\n') || 'None yet';
+  const lockedLines = locked.slice(0, 10)
+    .map(achievement => `🔒 ${achievement.name} — ${achievement.desc} (${getAchievementProgress(user, achievement)}/${achievement.target})`)
+    .join('\n') || 'All unlocked!';
 
   const embed = new EmbedBuilder()
-    .setTitle('🎯 Daily Missions')
-    .setColor(0xa78bfa)
-    .setDescription(`📅 **Today's Missions:**\n${taskLines.join('\n')}`)
+    .setTitle('🏆 Achievements')
+    .setColor(0xfbbf24)
+    .setThumbnail(interaction.user.displayAvatarURL({ extension: 'png', size: 128 }))
     .addFields(
-      { name: '🔥 Streak', value: `**${streak}** days (best: ${user.missions.bestStreak})`, inline: true },
-      { name: '⭐ Level', value: `**Level ${lvl.level}** — ${lvl.xp}/${xpNeeded} XP`, inline: true },
-      { name: '🎁 Next Daily Reward', value: `${nextReward.points} pts + ${nextReward.box.charAt(0).toUpperCase() + nextReward.box.slice(1)} Box${nextReward.boosts > 0 ? ` + ${nextReward.boosts} boost(s)` : ''}`, inline: false }
+      { name: `✅ Unlocked (${unlocked.length}/${ACHIEVEMENTS.length})`, value: unlockedLines.slice(0, 1024), inline: false },
+      { name: `🔒 Locked (${locked.length})`, value: lockedLines.slice(0, 1024), inline: false }
     )
-    .setFooter({ text: 'Complete all 3 missions to claim your daily reward and keep your streak!' });
+    .setFooter({ text: 'Keep playing to unlock more achievements!' });
 
   await interaction.reply({ embeds: [embed], flags: MessageFlags.Ephemeral });
 }
@@ -1260,7 +1220,6 @@ async function handlePlay(interaction) {
   }
 
   resetDailyIfNeeded(user);
-  resetDailyMissionsIfNeeded(user);
   const overCap = (user.dailyPoints || 0) >= DAILY_POINTS_CAP;
 
   const want2x = interaction.options.getBoolean('2x') || false;
@@ -1335,22 +1294,21 @@ async function handlePlay(interaction) {
   const showHelpHint = (user.gamesPlayed || 0) < 3;
   user.dailyCount += 1;
   user.gamesPlayed = (user.gamesPlayed || 0) + 1;
+  if (use2x || useHints === 3) user.stats.boostsUsed += 1;
+  let startUnlockedAchievements = [];
   let startLevelMsg = '';
   if (!isTestingAtStart) {
     const startXp = addXp(user, 10);
     if (startXp.leveledUp) {
+      startUnlockedAchievements.push(...startXp.unlockedAchievements);
       const reward = applyLevelReward(user, startXp.newLevel, guildId);
       startLevelMsg = formatLevelUpMessage(startXp.newLevel, reward);
     }
   }
-  let dailyMissionStartMsg = '';
-  if (!isTestingAtStart) {
-    const missionResult = updateDailyMissions(user, {
-      plays: 1,
-      boostsUsed: use2x || useHints === 3 ? 1 : 0
-    }, guildId);
-    dailyMissionStartMsg = formatDailyMissionResult(missionResult);
-  }
+  startUnlockedAchievements.push(...checkAchievements(user));
+  const startAchievementMsg = startUnlockedAchievements.length
+    ? `\n\n🏆 Achievement unlocked: ${startUnlockedAchievements.map(achievement => `**${achievement.name}**`).join(', ')}`
+    : '';
   if (cdEntry && cdEntry.timeout) clearTimeout(cdEntry.timeout);
   const timeout = setTimeout(async () => {
     try {
@@ -1369,7 +1327,7 @@ async function handlePlay(interaction) {
 
   const embed = new EmbedBuilder()
     .setTitle(`${EMOJIS.play} Cipher`)
-    .setDescription(`Guess the word: **${masked}**\n\nType your guess in this channel.${showHelpHint ? '\n\n💡 New here? Type `/help` to learn how to play.' : ''}${overCap ? '\n\n⚠️ You have reached today\'s points cap. You can still play for event tasks, but points won\'t be counted until tomorrow.' : ''}${boostText}${eventStartMsg}${dailyMissionStartMsg}${startLevelMsg}`)
+    .setDescription(`Guess the word: **${masked}**\n\nType your guess in this channel.${showHelpHint ? '\n\n💡 New here? Type `/help` to learn how to play.' : ''}${overCap ? '\n\n⚠️ You have reached today\'s points cap. You can still play for event tasks, but points won\'t be counted until tomorrow.' : ''}${boostText}${eventStartMsg}${startLevelMsg}${startAchievementMsg}`)
     .setColor(0x5865F2)
     .setFooter({ text: `First guess = ${guild.settings.pointsFirst} pts | Later = ${guild.settings.pointsLater} pts` });
 
@@ -1396,8 +1354,8 @@ async function handlePlay(interaction) {
       let finalPts = pts;
       if (use2x) finalPts *= 2;
       const cappedPts = overCap ? 0 : finalPts;
-      let dailyMissionWinMsg = '';
       let levelMsg = '';
+      let unlockedAchievements = [];
 
       if (!isTestingNow) {
         u.totalPoints += cappedPts;
@@ -1408,18 +1366,13 @@ async function handlePlay(interaction) {
         u.dailyPoints = (u.dailyPoints || 0) + cappedPts;
         u.winStreak += 1;
         if (u.winStreak > u.bestWinStreak) u.bestWinStreak = u.winStreak;
-        const missionResult = updateDailyMissions(u, {
-          wins: 1,
-          points: cappedPts,
-          firstGuessWins: game.attempts === 1 ? 1 : 0,
-          winStreak: u.winStreak
-        }, guildId);
-        dailyMissionWinMsg = formatDailyMissionResult(missionResult);
-
+        u.stats.wins += 1;
+        if (game.attempts === 1) u.stats.firstGuessWins += 1;
         let xpGained = 25;
         if (game.attempts === 1) xpGained += 15;
         const xpResult = addXp(u, xpGained);
         if (xpResult.leveledUp) {
+          unlockedAchievements.push(...xpResult.unlockedAchievements);
           const reward = applyLevelReward(u, xpResult.newLevel, guildId);
           levelMsg = formatLevelUpMessage(xpResult.newLevel, reward);
         }
@@ -1458,6 +1411,10 @@ async function handlePlay(interaction) {
           eventMsg += `\n🏆 Stage ${previousStage} complete! Reward: ${stageReward}.`;
         }
       }
+      unlockedAchievements.push(...checkAchievements(u));
+      const achievementMsg = unlockedAchievements.length
+        ? `\n\n🏆 Achievement unlocked: ${unlockedAchievements.map(achievement => `**${achievement.name}**`).join(', ')}`
+        : '';
       saveData(d);
       if (!isTestingNow) {
         if (completedStageLog) void sendLog(d, completedStageLog);
@@ -1466,7 +1423,7 @@ async function handlePlay(interaction) {
 
       const winEmbed = new EmbedBuilder()
         .setTitle(`${EMOJIS.win} Correct!`)
-        .setDescription(`The word was **${word}**.\n${isTestingNow ? '🧪 Testing mode — no points saved.' : overCap ? '⚠️ Daily points cap reached — **0 points** counted. You can still play for event tasks.' : `You earned **${finalPts}** points.${use2x ? ' (2x boost applied)' : ''}`}${boxMsg}${dailyMissionWinMsg}${levelMsg}${eventMsg}`)
+        .setDescription(`The word was **${word}**.\n${isTestingNow ? '🧪 Testing mode — no points saved.' : overCap ? '⚠️ Daily points cap reached — **0 points** counted. You can still play for event tasks.' : `You earned **${finalPts}** points.${use2x ? ' (2x boost applied)' : ''}`}${boxMsg}${levelMsg}${eventMsg}${achievementMsg}`)
         .setColor(0x57F287);
       await msg.reply({ embeds: [winEmbed] });
     } else {
@@ -1642,7 +1599,7 @@ async function handleHelp(interaction) {
       .addFields(
         { name: '🎯 How to Play', value: 'Use `/play` to start a round.\nGuess the hidden word in the channel.\n**First guess = 50 pts** · **Later = 25 pts**\n\nUse `/play 2x:true` or `/play 3hints:true` to activate boosts.', inline: false },
         { name: '📦 Boxes & Rewards', value: 'Win a round → chance to drop a box.\nUse `/box open type:<bronze|diamond|wordy>` to open.\nUse `/inventory` to view your items.', inline: false },
-        { name: '🎯 Daily Missions', value: 'Use `/missions` to view three daily tasks and your completion streak.\nComplete all three missions to earn a streak reward.', inline: false },
+        { name: '🏆 Achievements', value: 'Use `/achievements` to track your progress and unlock titles.', inline: false },
         { name: '⭐ Level & XP', value: 'Earn XP by starting and winning rounds. Level up to earn points, boxes, boosts, or titles. View progress with `/inventory`.', inline: false },
         { name: '⚡ Boosts', value: '**2x** — Doubles points from a winning round.\n**3 Hints** — Reveals 3 letters instead of 2.\nActivate with `/play 2x:true` and/or `/play 3hints:true`.', inline: false },
         { name: '🏆 Leaderboard', value: 'Use `/leaderboard` to see the weekly top 10 in your server.\nResets every Sunday at 00:00 UTC.', inline: false },
@@ -1677,9 +1634,9 @@ async function handleHelp(interaction) {
       title: '🏆 Leaderboard',
       desc: '**Weekly leaderboard:** `/leaderboard` shows the top 10 in your server.\n**Resets:** Every Sunday at 00:00 UTC.\n**Weekly champion:** Top player gets a Wordy Box + title.\n**Global leaderboard:** Visit our website for the all-time top 100.'
     },
-    missions: {
-      title: '🎯 Daily Missions & Streak',
-      desc: '**Daily Missions:** 3 random missions every day.\n**Rewards:** Each mission gives points. Complete all 3 for a daily reward.\n**Streak:** Complete all 3 missions on consecutive days to increase your streak and get bigger rewards.\n**Streak resets** if you miss a day.\n\n**View missions:** `/missions`\n**Level & XP:** Earn XP from playing rounds. Level up for small rewards.'
+    achievements: {
+      title: '🏆 Achievements',
+      desc: '**Achievements** are permanent goals you unlock by playing.\n\n**Examples:**\n• Play 10 games → **Getting Started**\n• Win 50 games → **Champion**\n• Win 10 first-guess → **Sharpshooter**\n• Open 100 boxes → **Box Factory**\n• Reach Level 10 → **Level 10**\n\n**View achievements:** `/achievements`\n**Titles:** Some achievements unlock titles you can equip with `/title change`.'
     },
     level: {
       title: '⭐ Level & XP',
@@ -1729,9 +1686,8 @@ async function handleBox(interaction) {
   }
 
   user.inventory.boxes[type] -= 1;
+  user.stats.boxesOpened += 1;
   const reward = openBox(user, type, interaction.guildId);
-  const missionResult = updateDailyMissions(user, { boxesOpened: 1 }, interaction.guildId);
-  const dailyMissionMsg = formatDailyMissionResult(missionResult);
   let eventMsg = '';
   let completedStageLog = null;
   if (data.events && data.events.winter_holidays) {
@@ -1754,13 +1710,17 @@ async function handleBox(interaction) {
       }
     }
   }
+  const unlockedAchievements = checkAchievements(user);
+  const achievementMsg = unlockedAchievements.length
+    ? `\n\n🏆 Achievement unlocked: ${unlockedAchievements.map(achievement => `**${achievement.name}**`).join(', ')}`
+    : '';
   saveData(data);
   if (completedStageLog) void sendLog(data, completedStageLog);
   void sendLog(data, `📦 **${interaction.user.tag}** opened a **${type}** box in **${interaction.guild?.name || 'Unknown server'}** (+${reward.pts} pts).`);
 
   const embed = new EmbedBuilder()
     .setTitle(`${BOX_EMOJIS[type]} ${type.charAt(0).toUpperCase() + type.slice(1)} Box Opened!`)
-    .setDescription(`You received:\n\n**+${reward.pts} points**\n**${reward.boostType}** x${reward.boostTurns} turns${reward.title ? `\nNew title: **${reward.title}**` : ''}${dailyMissionMsg}${eventMsg}`)
+    .setDescription(`You received:\n\n**+${reward.pts} points**\n**${reward.boostType}** x${reward.boostTurns} turns${reward.title ? `\nNew title: **${reward.title}**` : ''}${eventMsg}${achievementMsg}`)
     .setColor(type === 'bronze' ? 0xcd7f32 : type === 'diamond' ? 0x38bdf8 : 0x8b5cf6);
 
   return interaction.reply({ embeds: [embed] });
