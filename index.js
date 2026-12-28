@@ -1,5 +1,18 @@
 require('dotenv').config();
-const { Client, GatewayIntentBits, Events, EmbedBuilder, PermissionFlagsBits, MessageFlags, ChannelType, ActivityType } = require('discord.js');
+const {
+  Client,
+  GatewayIntentBits,
+  Events,
+  EmbedBuilder,
+  PermissionFlagsBits,
+  MessageFlags,
+  ChannelType,
+  ActivityType,
+  StringSelectMenuBuilder,
+  ActionRowBuilder,
+  ButtonBuilder,
+  ButtonStyle
+} = require('discord.js');
 const fs = require('fs');
 const cron = require('node-cron');
 const http = require('http');
@@ -63,8 +76,136 @@ const ACHIEVEMENTS = [
   { id: 'level_50', name: 'Level 50', desc: 'Reach level 50', emoji: '✨', type: 'level', target: 50, title: 'Level 50' },
   { id: 'title_5', name: 'Title Collector', desc: 'Collect 5 different titles', emoji: '🎖️', type: 'titlesCount', target: 5, title: null },
   { id: 'title_10', name: 'Title Master', desc: 'Collect 10 different titles', emoji: '🏅', type: 'titlesCount', target: 10, title: null },
-  { id: 'feedback_1', name: 'Feedback Giver', desc: 'Send feedback for the first time', emoji: '💬', type: 'feedbackSent', target: 1, title: null }
+  { id: 'feedback_1', name: 'Feedback Giver', desc: 'Send feedback for the first time', emoji: '💬', type: 'feedbackSent', target: 1, title: null },
+  { id: 'play_1000', name: 'Grandmaster', desc: 'Play 1,000 games', emoji: '🌟', type: 'gamesPlayed', target: 1000, title: 'Grandmaster' },
+  { id: 'play_2500', name: 'Timeless', desc: 'Play 2,500 games', emoji: '⏳', type: 'gamesPlayed', target: 2500, title: 'Timeless' },
+  { id: 'play_5000', name: 'Eternal', desc: 'Play 5,000 games', emoji: '♾️', type: 'gamesPlayed', target: 5000, title: 'Eternal' },
+  { id: 'win_1000', name: 'Ascended', desc: 'Win 1,000 games', emoji: '🌠', type: 'wins', target: 1000, title: 'Ascended' },
+  { id: 'win_2500', name: 'Immortal', desc: 'Win 2,500 games', emoji: '👑', type: 'wins', target: 2500, title: 'Immortal' },
+  { id: 'first_guess_100', name: 'Flawless', desc: 'Win 100 games on the first guess', emoji: '💎', type: 'firstGuessWins', target: 100, title: 'Flawless' },
+  { id: 'first_guess_250', name: 'Psychic', desc: 'Win 250 games on the first guess', emoji: '🔮', type: 'firstGuessWins', target: 250, title: 'Psychic' },
+  { id: 'streak_30', name: 'Invincible', desc: 'Win 30 games in a row', emoji: '👑', type: 'winStreak', target: 30, title: 'Invincible' },
+  { id: 'streak_50', name: 'Unbeatable', desc: 'Win 50 games in a row', emoji: '🛡️', type: 'winStreak', target: 50, title: 'Unbeatable' },
+  { id: 'points_50000', name: 'Millionaire', desc: 'Collect 50,000 points', emoji: '💰', type: 'totalPoints', target: 50000, title: 'Millionaire' },
+  { id: 'points_100000', name: 'Legendary', desc: 'Collect 100,000 points', emoji: '🏆', type: 'totalPoints', target: 100000, title: 'Legendary' },
+  { id: 'points_250000', name: 'Tycoon Supreme', desc: 'Collect 250,000 points', emoji: '👑', type: 'totalPoints', target: 250000, title: 'Tycoon Supreme' },
+  { id: 'boxes_250', name: 'Box Master', desc: 'Open 250 boxes', emoji: '📚', type: 'boxesOpened', target: 250, title: 'Box Master' },
+  { id: 'boxes_500', name: 'Box Legend', desc: 'Open 500 boxes', emoji: '🏭', type: 'boxesOpened', target: 500, title: 'Box Legend' },
+  { id: 'bronze_10', name: 'Bronze Collector', desc: 'Open 10 Bronze Boxes', emoji: '🥉', type: 'bronzeBoxes', target: 10, title: 'Bronze Collector' },
+  { id: 'diamond_10', name: 'Diamond Collector', desc: 'Open 10 Diamond Boxes', emoji: '💎', type: 'diamondBoxes', target: 10, title: 'Diamond Collector' },
+  { id: 'wordy_10', name: 'Wordy Collector', desc: 'Open 10 Wordy Boxes', emoji: '📖', type: 'wordyBoxes', target: 10, title: 'Wordy Collector' },
+  { id: 'slash_5', name: 'Slash Collector', desc: 'Open 5 Slash Boxes', emoji: '⚔️', type: 'slashBoxes', target: 5, title: 'Slash Collector' },
+  { id: 'boosts_100', name: 'Boost Legend', desc: 'Use 100 boosts', emoji: '🎰', type: 'boostsUsed', target: 100, title: 'Boost Legend' },
+  { id: 'boosts_250', name: 'Boost Master', desc: 'Use 250 boosts', emoji: '⚡', type: 'boostsUsed', target: 250, title: 'Boost Master' },
+  { id: 'use_2x_50', name: 'Double Trouble', desc: 'Use 50 2x boosts', emoji: '✖️', type: 'use2x', target: 50, title: 'Double Trouble' },
+  { id: 'use_hints_50', name: 'Hint Master', desc: 'Use 50 3-hints boosts', emoji: '🔍', type: 'useHints', target: 50, title: 'Hint Master' },
+  { id: 'level_75', name: 'Level 75', desc: 'Reach level 75', emoji: '✨', type: 'level', target: 75, title: 'Level 75' },
+  { id: 'level_100', name: 'Level 100', desc: 'Reach level 100', emoji: '👑', type: 'level', target: 100, title: 'Level 100' },
+  { id: 'level_150', name: 'Level 150', desc: 'Reach level 150', emoji: '🌟', type: 'level', target: 150, title: 'Level 150' },
+  { id: 'title_15', name: 'Title Hoarder', desc: 'Collect 15 different titles', emoji: '🎖️', type: 'titlesCount', target: 15, title: null },
+  { id: 'title_20', name: 'Title Legend', desc: 'Collect 20 different titles', emoji: '🏅', type: 'titlesCount', target: 20, title: null },
+  { id: 'specials_enter', name: 'Explorer', desc: 'Enter your first Cipher Special destination', emoji: '🌍', type: 'specialsEntered', target: 1, title: 'Explorer' },
+  { id: 'specials_craft_1', name: 'Crafter', desc: 'Craft your first Special reward', emoji: '🔨', type: 'specialsCrafted', target: 1, title: 'Crafter' },
+  { id: 'specials_craft_5', name: 'Master Crafter', desc: 'Craft 5 Special rewards', emoji: '⚒️', type: 'specialsCrafted', target: 5, title: 'Master Crafter' },
+  { id: 'specials_craft_10', name: 'Legendary Crafter', desc: 'Craft 10 Special rewards', emoji: '🏆', type: 'specialsCrafted', target: 10, title: 'Legendary Crafter' },
+  { id: 'feedback_5', name: 'Feedback Enthusiast', desc: 'Send 5 feedbacks', emoji: '💬', type: 'feedbackSent', target: 5, title: 'Feedback Enthusiast' },
+  { id: 'feedback_10', name: 'Feedback Legend', desc: 'Send 10 feedbacks', emoji: '📣', type: 'feedbackSent', target: 10, title: 'Feedback Legend' },
+  { id: 'night_owl', name: 'Night Owl', desc: 'Play a game between 00:00 and 04:00 UTC', emoji: '🕐', type: 'nightOwl', target: 1, title: 'Night Owl' },
+  { id: 'early_bird', name: 'Early Bird', desc: 'Play a game between 05:00 and 07:00 UTC', emoji: '🌅', type: 'earlyBird', target: 1, title: 'Early Bird' },
+  { id: 'weekend_warrior', name: 'Weekend Warrior', desc: 'Play 10 games on a weekend', emoji: '🎉', type: 'weekendGames', target: 10, title: 'Weekend Warrior' },
+  { id: 'first_friend', name: 'First Friend', desc: 'Play in 2 different servers', emoji: '🤝', type: 'serversPlayed', target: 2, title: 'First Friend' },
+  { id: 'global_player', name: 'Global Player', desc: 'Play in 5 different servers', emoji: '🌍', type: 'serversPlayed', target: 5, title: 'Global Player' },
+  { id: 'first_loss', name: 'First Loss', desc: 'Lose your first game (it happens!)', emoji: '💔', type: 'losses', target: 1, title: 'First Loss' },
+  { id: 'losses_50', name: 'Persistent', desc: 'Lose 50 games and keep going', emoji: '💪', type: 'losses', target: 50, title: 'Persistent' },
+  { id: 'losses_100', name: 'Unbreakable', desc: 'Lose 100 games and still play', emoji: '🛡️', type: 'losses', target: 100, title: 'Unbreakable' },
+  { id: 'timeout_1', name: 'Slowpoke', desc: 'Let a game time out once', emoji: '⏰', type: 'timeouts', target: 1, title: 'Slowpoke' },
+  { id: 'timeout_10', name: 'Procrastinator', desc: 'Let 10 games time out', emoji: '🕰️', type: 'timeouts', target: 10, title: 'Procrastinator' }
 ];
+
+const USER_COUNTER_STATS = [
+  'wins', 'firstGuessWins', 'boxesOpened', 'boostsUsed', 'feedbackSent',
+  'bronzeBoxes', 'diamondBoxes', 'wordyBoxes', 'slashBoxes', 'use2x', 'useHints',
+  'specialsEntered', 'specialsCrafted', 'nightOwl', 'earlyBird', 'weekendGames',
+  'losses', 'timeouts'
+];
+
+const ACHIEVEMENT_CATEGORIES = [
+  { id: 'all', name: 'All Achievements', emoji: '🏆' },
+  { id: 'gamesPlayed', name: 'Games Played', emoji: '🎮' },
+  { id: 'wins', name: 'Wins', emoji: '🏆' },
+  { id: 'firstGuessWins', name: 'First-Guess Wins', emoji: '🎯' },
+  { id: 'winStreak', name: 'Win Streaks', emoji: '🔥' },
+  { id: 'totalPoints', name: 'Points', emoji: '💰' },
+  { id: 'boxesOpened', name: 'Boxes', emoji: '📦' },
+  { id: 'boostsUsed', name: 'Boosts', emoji: '⚡' },
+  { id: 'level', name: 'Level', emoji: '⭐' },
+  { id: 'titlesCount', name: 'Titles', emoji: '🏅' },
+  { id: 'specials', name: 'Specials', emoji: '🌍' },
+  { id: 'other', name: 'Other', emoji: '📋' }
+];
+
+const SPECIALS_DESTINATIONS = {
+  hawaii: {
+    name: 'Hawaii',
+    emoji: '🌴',
+    description: 'A tropical paradise. Collect shells, flowers, and rare pearls to craft exclusive rewards.',
+    items: {
+      shell: { name: 'Shell', emoji: '🐚', rarity: 'common' },
+      tropical_flower: { name: 'Tropical Flower', emoji: '🌺', rarity: 'common' },
+      rare_pearl: { name: 'Rare Pearl', emoji: '🦪', rarity: 'rare' }
+    },
+    recipes: [
+      {
+        id: 'slash_box',
+        name: 'Slash Box',
+        emoji: '📦',
+        requires: { shell: 3, tropical_flower: 2, rare_pearl: 1 },
+        reward: { type: 'box', box: 'slash' }
+      },
+      {
+        id: 'island_explorer',
+        name: 'Island Explorer Title',
+        emoji: '🏅',
+        requires: { shell: 5, tropical_flower: 5 },
+        reward: { type: 'title', title: 'Island Explorer' }
+      }
+    ]
+  }
+};
+
+const SPECIALS_ACTIVE = 'hawaii';
+const SPECIALS_DURATION_DAYS = 30;
+
+function getSpecialsData(data) {
+  if (!data.specials || !data.specials.active) {
+    const now = new Date();
+    const end = new Date(now.getTime() + SPECIALS_DURATION_DAYS * 24 * 60 * 60 * 1000);
+    data.specials = {
+      active: SPECIALS_ACTIVE,
+      startDate: now.toISOString(),
+      endDate: end.toISOString()
+    };
+  }
+  return data.specials;
+}
+
+function getUserSpecials(user, destination) {
+  if (!user.specials) user.specials = {};
+  if (!user.specials[destination]) {
+    user.specials[destination] = { items: {}, crafted: [] };
+  }
+  const specials = user.specials[destination];
+  if (!specials.items) specials.items = {};
+  if (!Array.isArray(specials.crafted)) specials.crafted = [];
+  return specials;
+}
+
+function rollSpecialsItem() {
+  const r = Math.random() * 100;
+  if (r < 5) return 'rare_pearl';
+  if (r < 20) return Math.random() < 0.5 ? 'shell' : 'tropical_flower';
+  return null;
+}
 
 function setRandomStatus() {
   const status = BOT_STATUSES[Math.floor(Math.random() * BOT_STATUSES.length)];
@@ -209,9 +350,10 @@ const BOX_DROP_RATES = { bronze: 5, diamond: 3, wordy: 3 };
 const BOX_REWARDS = {
   bronze: { points: [50, 150], boosts: ['2x', '3hints'], boostTurns: 1 },
   diamond: { points: [200, 500], boosts: ['2x', '3hints'], boostTurns: 3 },
-  wordy: { points: [300, 800], boosts: ['2x', '3hints'], boostTurns: 5, title: 'Wordy Master' }
+  wordy: { points: [300, 800], boosts: ['2x', '3hints'], boostTurns: 5, title: 'Wordy Master' },
+  slash: { points: [300, 600], boosts: ['2x', '3hints'], boostTurns: 3, title: 'Slash Box' }
 };
-const BOX_EMOJIS = { bronze: '🥉', diamond: '💎', wordy: '📖' };
+const BOX_EMOJIS = { bronze: '🥉', diamond: '💎', wordy: '📖', slash: '📦' };
 
 const EVENT_DURATION_DAYS = 20;
 
@@ -557,7 +699,8 @@ function loadData() {
       dmEnabled: [],
       welcome: { enabled: false, channel: null },
       ticket: { enabled: false, channel: null },
-      teamMembers: {}
+      teamMembers: {},
+      specials: {}
     };
     fs.writeFileSync(DATA_FILE, JSON.stringify(initial, null, 2));
     return initial;
@@ -585,7 +728,8 @@ function loadData() {
       dmEnabled: [],
       welcome: { enabled: false, channel: null },
       ticket: { enabled: false, channel: null },
-      teamMembers: {}
+      teamMembers: {},
+      specials: {}
     };
   }
 }
@@ -642,32 +786,49 @@ function getUser(data, userId) {
         firstGuessWins: 0,
         boxesOpened: 0,
         boostsUsed: 0,
-        feedbackSent: 0
+        feedbackSent: 0,
+        bronzeBoxes: 0,
+        diamondBoxes: 0,
+        wordyBoxes: 0,
+        slashBoxes: 0,
+        use2x: 0,
+        useHints: 0,
+        specialsEntered: 0,
+        specialsCrafted: 0,
+        nightOwl: 0,
+        earlyBird: 0,
+        weekendGames: 0,
+        serversPlayed: [],
+        losses: 0,
+        timeouts: 0
       },
       inventory: {
-        boxes: { bronze: 0, diamond: 0, wordy: 0 },
+        boxes: { bronze: 0, diamond: 0, wordy: 0, slash: 0 },
         boosts: { '2x': 0, '3hints': 0 },
         titles: []
-      }
+      },
+      specials: {}
     };
   }
   if (!data.users[userId].inventory) {
     data.users[userId].inventory = {
-      boxes: { bronze: 0, diamond: 0, wordy: 0 },
+      boxes: { bronze: 0, diamond: 0, wordy: 0, slash: 0 },
       boosts: { '2x': 0, '3hints': 0 },
       titles: []
     };
   }
   const user = data.users[userId];
+  if (!user.specials) user.specials = {};
   if (!user.achievements || typeof user.achievements !== 'object' || Array.isArray(user.achievements)) {
     user.achievements = {};
   }
   if (!user.stats || typeof user.stats !== 'object' || Array.isArray(user.stats)) {
-    user.stats = { wins: 0, firstGuessWins: 0, boxesOpened: 0, boostsUsed: 0, feedbackSent: 0 };
+    user.stats = { serversPlayed: [] };
   }
-  for (const stat of ['wins', 'firstGuessWins', 'boxesOpened', 'boostsUsed', 'feedbackSent']) {
+  for (const stat of USER_COUNTER_STATS) {
     user.stats[stat] = user.stats[stat] || 0;
   }
+  if (!Array.isArray(user.stats.serversPlayed)) user.stats.serversPlayed = [];
   if (!user.level || typeof user.level !== 'object' || Array.isArray(user.level)) {
     user.level = { xp: 0, level: 1, totalXp: 0 };
   }
@@ -679,11 +840,11 @@ function getUser(data, userId) {
   if (user.dailyPoints === undefined) user.dailyPoints = 0;
   user.winStreak = user.winStreak || 0;
   user.bestWinStreak = user.bestWinStreak || 0;
-  if (!user.inventory.boxes) user.inventory.boxes = { bronze: 0, diamond: 0, wordy: 0 };
+  if (!user.inventory.boxes) user.inventory.boxes = { bronze: 0, diamond: 0, wordy: 0, slash: 0 };
   if (!user.inventory.boosts) user.inventory.boosts = { '2x': 0, '3hints': 0 };
   if (!Array.isArray(user.inventory.titles)) user.inventory.titles = [];
   if (user.inventory.selectedTitle === undefined) user.inventory.selectedTitle = null;
-  for (const box of ['bronze', 'diamond', 'wordy']) {
+  for (const box of ['bronze', 'diamond', 'wordy', 'slash']) {
     if (user.inventory.boxes[box] === undefined) user.inventory.boxes[box] = 0;
   }
   for (const boost of ['2x', '3hints']) {
@@ -713,6 +874,20 @@ function getAchievementProgress(user, achievement) {
     case 'level': return user.level?.level || 1;
     case 'titlesCount': return (user.inventory?.titles || []).length;
     case 'feedbackSent': return stats.feedbackSent || 0;
+    case 'bronzeBoxes': return stats.bronzeBoxes || 0;
+    case 'diamondBoxes': return stats.diamondBoxes || 0;
+    case 'wordyBoxes': return stats.wordyBoxes || 0;
+    case 'slashBoxes': return stats.slashBoxes || 0;
+    case 'use2x': return stats.use2x || 0;
+    case 'useHints': return stats.useHints || 0;
+    case 'specialsEntered': return stats.specialsEntered || 0;
+    case 'specialsCrafted': return stats.specialsCrafted || 0;
+    case 'nightOwl': return stats.nightOwl || 0;
+    case 'earlyBird': return stats.earlyBird || 0;
+    case 'weekendGames': return stats.weekendGames || 0;
+    case 'serversPlayed': return Array.isArray(stats.serversPlayed) ? stats.serversPlayed.length : 0;
+    case 'losses': return stats.losses || 0;
+    case 'timeouts': return stats.timeouts || 0;
     default: return 0;
   }
 }
@@ -1118,10 +1293,28 @@ client.on(Events.InteractionCreate, async (interaction) => {
     return;
   }
 
+  const isAchievementSelect = interaction.isStringSelectMenu() && interaction.customId === 'ach_select';
+  const isAchievementButton = interaction.isButton() && /^ach_(prev|next|all):/.test(interaction.customId);
+  if (isAchievementSelect || isAchievementButton) {
+    try {
+      await handleAchievementComponent(interaction);
+    } catch (error) {
+      console.error('[Achievements] Component interaction failed:', error);
+      if (!interaction.replied && !interaction.deferred) {
+        await interaction.reply({
+          content: 'Could not update the achievements view. Please try again.',
+          flags: MessageFlags.Ephemeral
+        });
+      }
+    }
+    return;
+  }
+
   if (!interaction.isChatInputCommand()) return;
   console.log(`[DEBUG] Command: ${interaction.commandName}`);
   try {
     if (interaction.commandName === 'play') await handlePlay(interaction);
+    else if (interaction.commandName === 'specials') await handleSpecials(interaction);
     else if (interaction.commandName === 'leaderboard') await handleLeaderboard(interaction);
     else if (interaction.commandName === 'inventory') await handleInventory(interaction);
     else if (interaction.commandName === 'title') await handleTitle(interaction);
@@ -1157,26 +1350,121 @@ async function handleAchievements(interaction) {
   checkAchievements(user);
   saveData(data);
 
+  await interaction.reply({
+    embeds: [buildAchievementsEmbed(user, 'all', 0)],
+    components: buildAchievementsComponents('all', 0),
+    flags: MessageFlags.Ephemeral
+  });
+}
+
+function getAchievementsByCategory(categoryId) {
+  if (categoryId === 'all') return ACHIEVEMENTS;
+  if (categoryId === 'specials') {
+    return ACHIEVEMENTS.filter(achievement => achievement.type.startsWith('specials'));
+  }
+
+  const categoryIds = new Set(['all', 'specials', 'other']);
+  const knownTypes = new Set(ACHIEVEMENT_CATEGORIES
+    .filter(category => !categoryIds.has(category.id))
+    .map(category => category.id));
+  if (categoryId === 'other') {
+    return ACHIEVEMENTS.filter(achievement =>
+      !knownTypes.has(achievement.type) && !achievement.type.startsWith('specials'));
+  }
+  return ACHIEVEMENTS.filter(achievement => achievement.type === categoryId);
+}
+
+function buildAchievementsEmbed(user, categoryId, page) {
+  const category = ACHIEVEMENT_CATEGORIES.find(item => item.id === categoryId) || ACHIEVEMENT_CATEGORIES[0];
+  const filtered = getAchievementsByCategory(category.id);
+  const totalPages = Math.max(1, Math.ceil(filtered.length / 20));
+  const currentPage = Math.min(Math.max(page, 0), totalPages - 1);
   const unlocked = ACHIEVEMENTS.filter(achievement => user.achievements[achievement.id]);
-  const locked = ACHIEVEMENTS.filter(achievement => !user.achievements[achievement.id]);
-  const unlockedLines = unlocked
-    .map(achievement => `${achievement.emoji} **${achievement.name}** — ${achievement.desc}`)
-    .join('\n') || 'None yet';
-  const lockedLines = locked.slice(0, 10)
-    .map(achievement => `🔒 ${achievement.name} — ${achievement.desc} (${getAchievementProgress(user, achievement)}/${achievement.target})`)
-    .join('\n') || 'All unlocked!';
+  const unlockedInCategory = filtered.filter(achievement => user.achievements[achievement.id]).length;
+  const percent = Math.round((unlocked.length / ACHIEVEMENTS.length) * 100);
+  const lines = filtered
+    .slice(currentPage * 20, currentPage * 20 + 20)
+    .map(achievement => {
+      const done = user.achievements[achievement.id] ? '✅' : '🔒';
+      const progress = getAchievementProgress(user, achievement);
+      const progressText = user.achievements[achievement.id] ? '' : ` (${progress}/${achievement.target})`;
+      return `${done} ${achievement.emoji} **${achievement.name}** — ${achievement.desc}${progressText}`;
+    })
+    .join('\n') || 'No achievements in this category.';
 
-  const embed = new EmbedBuilder()
-    .setTitle('🏆 Achievements')
+  return new EmbedBuilder()
+    .setTitle(`🏆 Achievements — ${category.emoji} ${category.name}`)
+    .setDescription(`**${unlocked.length}/${ACHIEVEMENTS.length}** unlocked (${percent}%)\n**${unlockedInCategory}/${filtered.length}** in this category · Page ${currentPage + 1}/${totalPages}\n\n${lines}`)
     .setColor(0xfbbf24)
-    .setThumbnail(interaction.user.displayAvatarURL({ extension: 'png', size: 128 }))
-    .addFields(
-      { name: `✅ Unlocked (${unlocked.length}/${ACHIEVEMENTS.length})`, value: unlockedLines.slice(0, 1024), inline: false },
-      { name: `🔒 Locked (${locked.length})`, value: lockedLines.slice(0, 1024), inline: false }
-    )
-    .setFooter({ text: 'Keep playing to unlock more achievements!' });
+    .setFooter({ text: 'Use the dropdown to filter achievements; buttons change pages' });
+}
 
-  await interaction.reply({ embeds: [embed], flags: MessageFlags.Ephemeral });
+function buildAchievementsComponents(categoryId, page) {
+  const category = ACHIEVEMENT_CATEGORIES.find(item => item.id === categoryId) || ACHIEVEMENT_CATEGORIES[0];
+  const totalPages = Math.max(1, Math.ceil(getAchievementsByCategory(category.id).length / 20));
+  const currentPage = Math.min(Math.max(page, 0), totalPages - 1);
+  const select = new StringSelectMenuBuilder()
+    .setCustomId('ach_select')
+    .setPlaceholder('Choose a category...')
+    .addOptions(ACHIEVEMENT_CATEGORIES.map(item => ({
+      label: item.name,
+      value: item.id,
+      emoji: item.emoji,
+      default: item.id === category.id
+    })));
+  const selectRow = new ActionRowBuilder().addComponents(select);
+  const buttonRow = new ActionRowBuilder().addComponents(
+    new ButtonBuilder()
+      .setCustomId(`ach_prev:${category.id}:${currentPage}`)
+      .setLabel('◀ Previous')
+      .setStyle(ButtonStyle.Secondary)
+      .setDisabled(totalPages <= 1),
+    new ButtonBuilder()
+      .setCustomId(`ach_next:${category.id}:${currentPage}`)
+      .setLabel('Next ▶')
+      .setStyle(ButtonStyle.Secondary)
+      .setDisabled(totalPages <= 1),
+    new ButtonBuilder()
+      .setCustomId('ach_all:all:0')
+      .setLabel('🏆 All')
+      .setStyle(ButtonStyle.Primary)
+  );
+  return [selectRow, buttonRow];
+}
+
+async function handleAchievementComponent(interaction) {
+  let categoryId = 'all';
+  let page = 0;
+  if (interaction.isStringSelectMenu()) {
+    const selected = ACHIEVEMENT_CATEGORIES.find(category => category.id === interaction.values[0]);
+    if (selected) categoryId = selected.id;
+  } else {
+    const [action, selectedCategory, selectedPage] = interaction.customId.split(':');
+    const selected = ACHIEVEMENT_CATEGORIES.find(category => category.id === selectedCategory);
+    if (!selected) {
+      return interaction.reply({ content: 'That achievements category is no longer available.', flags: MessageFlags.Ephemeral });
+    }
+    categoryId = selected.id;
+    const previousPage = Number.parseInt(selectedPage, 10);
+    const totalPages = Math.max(1, Math.ceil(getAchievementsByCategory(categoryId).length / 20));
+    if (Number.isInteger(previousPage) && totalPages > 1) {
+      if (action === 'ach_prev') page = (previousPage - 1 + totalPages) % totalPages;
+      else if (action === 'ach_next') page = (previousPage + 1) % totalPages;
+    }
+    if (action === 'ach_all') {
+      categoryId = 'all';
+      page = 0;
+    }
+  }
+
+  const data = loadData();
+  const user = getUser(data, interaction.user.id);
+  checkAchievements(user);
+  saveData(data);
+  await interaction.update({
+    embeds: [buildAchievementsEmbed(user, categoryId, page)],
+    components: buildAchievementsComponents(categoryId, page)
+  });
 }
 
 async function handlePlay(interaction) {
@@ -1294,7 +1582,20 @@ async function handlePlay(interaction) {
   const showHelpHint = (user.gamesPlayed || 0) < 3;
   user.dailyCount += 1;
   user.gamesPlayed = (user.gamesPlayed || 0) + 1;
-  if (use2x || useHints === 3) user.stats.boostsUsed += 1;
+  if (!isTestingAtStart) {
+    if (use2x || useHints === 3) user.stats.boostsUsed += 1;
+    if (use2x) user.stats.use2x += 1;
+    if (useHints === 3) user.stats.useHints += 1;
+    const playedAt = new Date();
+    const hour = playedAt.getUTCHours();
+    const day = playedAt.getUTCDay();
+    if (hour < 4) user.stats.nightOwl += 1;
+    if (hour >= 5 && hour < 7) user.stats.earlyBird += 1;
+    if (day === 0 || day === 6) user.stats.weekendGames += 1;
+    if (guildId && !user.stats.serversPlayed.includes(guildId)) {
+      user.stats.serversPlayed.push(guildId);
+    }
+  }
   let startUnlockedAchievements = [];
   let startLevelMsg = '';
   if (!isTestingAtStart) {
@@ -1385,6 +1686,15 @@ async function handlePlay(interaction) {
           u.inventory.boxes[dropped] = (u.inventory.boxes[dropped] || 0) + 1;
           boxMsg = `\n\n${BOX_EMOJIS[dropped]} You found a **${dropped.charAt(0).toUpperCase() + dropped.slice(1)} Box**! Open it with \`/box open\`.`;
         }
+        const specials = getSpecialsData(d);
+        const destination = SPECIALS_DESTINATIONS[specials.active];
+        const droppedItem = destination && rollSpecialsItem();
+        if (droppedItem) {
+          const userSpecials = getUserSpecials(u, specials.active);
+          userSpecials.items[droppedItem] = (userSpecials.items[droppedItem] || 0) + 1;
+          const itemInfo = destination.items[droppedItem];
+          boxMsg += `\n\n${itemInfo.emoji} You found a **${itemInfo.name}**! (${itemInfo.rarity})`;
+        }
       }
 
       let eventMsg = '';
@@ -1434,13 +1744,20 @@ async function handlePlay(interaction) {
   collector.on('end', (collected, reason) => {
     if (reason === 'time') {
       activeGames.delete(channelId);
+      let timeoutAchievements = [];
       if (!testingChannels.has(channelId)) {
         const data = loadData();
         const user = getUser(data, interaction.user.id);
         user.winStreak = 0;
+        user.stats.losses += 1;
+        user.stats.timeouts += 1;
+        timeoutAchievements = checkAchievements(user);
         saveData(data);
       }
-      interaction.followUp(`Time is up. The word was **${word}**.`);
+      const achievementMsg = timeoutAchievements.length
+        ? `\n\n🏆 Achievement unlocked: ${timeoutAchievements.map(achievement => `**${achievement.name}**`).join(', ')}`
+        : '';
+      interaction.followUp(`Time is up. The word was **${word}**.${achievementMsg}`);
     }
   });
 }
@@ -1532,7 +1849,7 @@ async function handleInventory(interaction) {
       },
       {
         name: '📦 Boxes',
-        value: `🥉 Bronze: **${inv.boxes.bronze}**\n💎 Diamond: **${inv.boxes.diamond}**\n📖 Wordy: **${inv.boxes.wordy}**`,
+        value: `🥉 Bronze: **${inv.boxes.bronze}**\n💎 Diamond: **${inv.boxes.diamond}**\n📖 Wordy: **${inv.boxes.wordy}**\n📦 Slash: **${inv.boxes.slash}**`,
         inline: true
       },
       {
@@ -1620,7 +1937,7 @@ async function handleHelp(interaction) {
     },
     boxes: {
       title: '📦 Boxes & Rewards',
-      desc: '**Drop rates:** Bronze 5% · Diamond 3% · Wordy 3%.\n**Bronze:** 50–150 pts + 1-turn boost.\n**Diamond:** 200–500 pts + 3-turn boost.\n**Wordy:** 300–800 pts + 5-turn boost + Wordy Master title.\n\n**Open boxes:** `/box open type:<bronze|diamond|wordy>`\n**View inventory:** `/inventory`'
+      desc: '**Drop rates:** Bronze 5% · Diamond 3% · Wordy 3%.\n**Bronze:** 50–150 pts + 1-turn boost.\n**Diamond:** 200–500 pts + 3-turn boost.\n**Wordy:** 300–800 pts + 5-turn boost + Wordy Master title.\n**Slash:** 300–600 pts + 3-turn boost + Slash Box title.\n\n**Open boxes:** `/box open type:<bronze|diamond|wordy|slash>`\n**View inventory:** `/inventory`'
     },
     boosts: {
       title: '⚡ Boosts',
@@ -1687,6 +2004,10 @@ async function handleBox(interaction) {
 
   user.inventory.boxes[type] -= 1;
   user.stats.boxesOpened += 1;
+  if (type === 'bronze') user.stats.bronzeBoxes += 1;
+  if (type === 'diamond') user.stats.diamondBoxes += 1;
+  if (type === 'wordy') user.stats.wordyBoxes += 1;
+  if (type === 'slash') user.stats.slashBoxes += 1;
   const reward = openBox(user, type, interaction.guildId);
   let eventMsg = '';
   let completedStageLog = null;
@@ -1726,6 +2047,122 @@ async function handleBox(interaction) {
   return interaction.reply({ embeds: [embed] });
 }
 
+async function handleSpecials(interaction) {
+  const data = loadData();
+  const specials = getSpecialsData(data);
+  const destination = SPECIALS_DESTINATIONS[specials.active];
+  if (!destination) {
+    return interaction.reply({ content: 'No active destination right now.', flags: MessageFlags.Ephemeral });
+  }
+
+  const user = getUser(data, interaction.user.id);
+  const userSpecials = getUserSpecials(user, specials.active);
+  const subcommand = interaction.options.getSubcommand();
+  let entryAchievements = [];
+  if (!userSpecials.entered) {
+    userSpecials.entered = true;
+    user.stats.specialsEntered += 1;
+    entryAchievements = checkAchievements(user);
+  }
+  const entryAchievementMsg = entryAchievements.length
+    ? `\n\n🏆 Achievement unlocked: ${entryAchievements.map(achievement => `**${achievement.name}**`).join(', ')}`
+    : '';
+  saveData(data);
+
+  if (subcommand === 'view') {
+    const now = new Date();
+    const end = new Date(specials.endDate);
+    const daysLeft = Math.max(0, Math.ceil((end - now) / 86400000));
+    const itemLines = Object.entries(destination.items).map(([key, item]) => {
+      const count = userSpecials.items[key] || 0;
+      return `${item.emoji} **${item.name}** (${item.rarity}) — **${count}**`;
+    }).join('\n');
+    const recipeLines = destination.recipes.map(recipe => {
+      const requirements = Object.entries(recipe.requires)
+        .map(([key, count]) => `${destination.items[key].emoji} ${count}x ${destination.items[key].name}`)
+        .join(' + ');
+      const crafted = userSpecials.crafted.includes(recipe.id) ? ' ✅' : '';
+      return `${recipe.emoji} **${recipe.name}**${crafted}\n└ ${requirements}`;
+    }).join('\n\n');
+
+    const embed = new EmbedBuilder()
+      .setTitle(`${destination.emoji} ${destination.name} — Cipher Specials`)
+      .setDescription(`${destination.description}\n\n⏳ **Ends in ${daysLeft} days**${entryAchievementMsg}`)
+      .addFields(
+        { name: '🎒 Your Items', value: itemLines || 'None yet', inline: false },
+        { name: '📜 Recipes', value: recipeLines || 'None', inline: false }
+      )
+      .setColor(0x6c7bff)
+      .setFooter({ text: 'Use /specials craft <recipe> to craft a reward' });
+
+    return interaction.reply({ embeds: [embed], flags: MessageFlags.Ephemeral });
+  }
+
+  if (subcommand === 'items') {
+    const itemLines = Object.entries(destination.items).map(([key, item]) => {
+      const count = userSpecials.items[key] || 0;
+      return `${item.emoji} **${item.name}** (${item.rarity}) — **${count}**`;
+    }).join('\n');
+    const embed = new EmbedBuilder()
+      .setTitle(`${destination.emoji} ${destination.name} — Your Items`)
+      .setDescription(`${itemLines || 'You have no items yet.'}${entryAchievementMsg}`)
+      .setColor(0x6c7bff);
+
+    return interaction.reply({ embeds: [embed], flags: MessageFlags.Ephemeral });
+  }
+
+  if (subcommand === 'craft') {
+    const recipeId = interaction.options.getString('recipe');
+    const recipe = destination.recipes.find(candidate => candidate.id === recipeId);
+    if (!recipe) {
+      return interaction.reply({
+        content: `Unknown recipe. Use \`/specials view\` to see available recipes.${entryAchievementMsg}`,
+        flags: MessageFlags.Ephemeral
+      });
+    }
+
+    if (userSpecials.crafted.includes(recipe.id)) {
+      return interaction.reply({
+        content: `You already crafted **${recipe.name}**.${entryAchievementMsg}`,
+        flags: MessageFlags.Ephemeral
+      });
+    }
+
+    for (const [key, needed] of Object.entries(recipe.requires)) {
+      if ((userSpecials.items[key] || 0) < needed) {
+        return interaction.reply({
+          content: `You don't have enough items for **${recipe.name}**.${entryAchievementMsg}`,
+          flags: MessageFlags.Ephemeral
+        });
+      }
+    }
+
+    for (const [key, needed] of Object.entries(recipe.requires)) {
+      userSpecials.items[key] -= needed;
+    }
+
+    if (recipe.reward.type === 'box') {
+      user.inventory.boxes[recipe.reward.box] = (user.inventory.boxes[recipe.reward.box] || 0) + 1;
+    } else if (recipe.reward.type === 'title' && !user.inventory.titles.includes(recipe.reward.title)) {
+      user.inventory.titles.push(recipe.reward.title);
+    }
+
+    userSpecials.crafted.push(recipe.id);
+    user.stats.specialsCrafted += 1;
+    const craftAchievements = checkAchievements(user);
+    const craftAchievementMsg = craftAchievements.length
+      ? `\n\n🏆 Achievement unlocked: ${craftAchievements.map(achievement => `**${achievement.name}**`).join(', ')}`
+      : '';
+    saveData(data);
+    const embed = new EmbedBuilder()
+      .setTitle(`${recipe.emoji} Crafted: ${recipe.name}`)
+      .setDescription(`You successfully crafted **${recipe.name}**!${entryAchievementMsg}${craftAchievementMsg}`)
+      .setColor(0x4ade80);
+
+    return interaction.reply({ embeds: [embed], flags: MessageFlags.Ephemeral });
+  }
+}
+
 async function handleEvent(interaction) {
   const data = loadData();
   const event = getActiveEvent(data);
@@ -1733,7 +2170,7 @@ async function handleEvent(interaction) {
   if (!event.active) {
     saveData(data);
     return interaction.reply({
-      content: 'No active event right now. Check back soon!',
+      content: '🎄 **Seasonal events are no longer supported.**\n\nPlease use `/specials` to explore the current Cipher Special destination.',
       flags: MessageFlags.Ephemeral
     });
   }

@@ -49,8 +49,19 @@ const commands = [
           .addChoices(
             { name: 'Bronze', value: 'bronze' },
             { name: 'Diamond', value: 'diamond' },
-            { name: 'Wordy', value: 'wordy' }
+            { name: 'Wordy', value: 'wordy' },
+            { name: 'Slash', value: 'slash' }
           ))),
+  new SlashCommandBuilder()
+    .setName('specials')
+    .setDescription('Explore the current Cipher Special destination')
+    .addSubcommand(sub =>
+      sub.setName('view').setDescription('View the current destination, your items, and recipes'))
+    .addSubcommand(sub =>
+      sub.setName('craft').setDescription('Craft a reward using your items')
+        .addStringOption(opt => opt.setName('recipe').setDescription('Recipe to craft').setRequired(true)))
+    .addSubcommand(sub =>
+      sub.setName('items').setDescription('View your collected items for this destination')),
   new SlashCommandBuilder()
     .setName('event')
     .setDescription('View the current seasonal event and your progress'),
