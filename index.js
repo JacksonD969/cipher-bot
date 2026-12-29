@@ -336,7 +336,7 @@ async function handleFeedback(interaction) {
 const testingChannels = new Set();
 const recentErrors = [];
 
-const DATA_FILE = '/data/data.json';
+const DATA_FILE = './data.json';
 const DAILY_POINTS_CAP = 500;
 const LIMITS = {
   cooldown: { min: 0, max: 3600 },
@@ -1213,7 +1213,7 @@ const apiServer = http.createServer(async (req, res) => {
   res.end(JSON.stringify({ error: 'Not found' }));
 });
 
-const apiPort = Number(process.env.PORT || 3000);
+const apiPort = Number(process.env.SERVER_PORT || process.env.PORT || 3000);
 apiServer.on('error', (err) => {
   console.error('Leaderboard API server error:', err);
 });
